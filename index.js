@@ -44,7 +44,6 @@ function loadCommands() {
 async function startKakashiBot() {
     const { state, saveCreds } = await useMultiFileAuthState('session')
     const { version } = await fetchLatestBaileysVersion()
-    let pairingRequested = false
 
     loadCommands()
 
@@ -67,31 +66,31 @@ async function startKakashiBot() {
 
     sock.ev.on('creds.update', saveCreds)
 
+    // طلب كود الربط بشكل مستقر بعد تهيئة السوكيت
+    if (!sock.authState.creds.registered) {
+        setTimeout(async () => {
+            try {
+                const cleanNumber = phoneNumber.replace(/[^0-9]/g, '')
+                let code = await sock.requestPairingCode(cleanNumber)
+                code = code?.match(/.{1,4}/g)?.join('-') || code
+
+                console.log('\n======================================')
+                console.log(`🔥 كود ربط بوت كاكاشي الخاص بك هو: [ ${code} ]`)
+                console.log('======================================\n')
+            } catch (error) {
+                console.error('\n❌ تعذر طلب الكود حالياً:', error.message)
+            }
+        }, 5000)
+    }
+
     sock.ev.on('connection.update', async (update) => {
         const { connection, lastDisconnect } = update
-
-        if (connection === 'connecting' && !sock.authState.creds.registered && !pairingRequested) {
-            pairingRequested = true
-            setTimeout(async () => {
-                try {
-                    const cleanNumber = phoneNumber.replace(/[^0-9]/g, '')
-                    let code = await sock.requestPairingCode(cleanNumber)
-                    code = code?.match(/.{1,4}/g)?.join('-') || code
-
-                    console.log('\n======================================')
-                    console.log(`🔥 كود ربط بوت كاكاشي الخاص بك هو: [ ${code} ]`)
-                    console.log('======================================\n')
-                } catch (error) {
-                    pairingRequested = false
-                    console.error('\n❌ تعذر طلب الكود حالياً:', error.message)
-                }
-            }, 3000)
-        }
 
         if (connection === 'close') {
             const statusCode = lastDisconnect?.error?.output?.statusCode
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut
             if (shouldReconnect) {
+                console.log('🔄 انقطع الاتصال، جاري إعادة المحاولة بعد 8 ثوانٍ...')
                 await delay(8000)
                 startKakashiBot()
             } else {
@@ -102,7 +101,7 @@ async function startKakashiBot() {
         }
     })
 
-    // 🌑 1. الاستماع لحدث دخول وخروج الأعضاء الرسمي (Baileys 2026)
+    // 🌑 1. الاستماع لحدث دخول وخروج الأعضاء الرسمي
     sock.ev.on('group-participants.update', async (anu) => {
         try {
             const users = (anu.participants || []).map(p => (typeof p === 'string' ? p : p.id || p.jid)).filter(Boolean)
@@ -128,7 +127,7 @@ async function startKakashiBot() {
             const remoteJid = m.key.remoteJid
             const isGroup = remoteJid?.endsWith('@g.us')
 
-            // 🌑 2. التقاط إشعارات النظام لدخول/خروج الأعضاء (StubType 27 = إضافة/دخول، 28/32 = مغادرة/طرد)
+            // 🌑 2. التقاط إشعارات النظام لدخول/خروج الأعضاء
             if (isGroup && m.messageStubType) {
                 const stubUsers = (m.messageStubParameters || []).filter(u => typeof u === 'string' && u.includes('@'))
                 if ((m.messageStubType === 27 || m.messageStubType === 31) && stubUsers.length > 0) {
@@ -185,45 +184,47 @@ async function startKakashiBot() {
 
                 const isProtected = global.antiLinkGroups[remoteJid] || global.antiContactGroups[remoteJid]
                 const triggerContact = isProtected && (isContact || hasPhoneNumber)
-                const triggerLink = isProtected && hasLink
+                const triggerLink = global.antiLinkGroups[remoteJid] && hasLink
 
                 if (triggerContact || triggerLink) {
-                    const groupMeta = await sock.groupMetadata(remoteJid)
-                    const isAdmin = groupMeta.participants.find(p => p.id === sender)?.admin
-
+                    const groupMetadata = await sock.groupMetadata(remoteJid)
+                    const isAdmin = groupMetadata.participants.some(p => p.id === sender && (p.admin === 'admin' || p.admin === 'superadmin'))
                     if (!isAdmin) {
                         await sock.sendMessage(remoteJid, { delete: m.key })
-                        const reasonText = triggerContact
-                            ? '🚫 *ممنوع إرسال جهات الاتصال أو الأرقام في هذه المجموعة!*'
-                            : '🚫 *ممنوع إرسال الروابط في هذه المجموعة!*'
-
                         await sock.sendMessage(remoteJid, {
-                            text: `${reasonText}\n👤 @${sender.split('@').at(0)}`,
+                            text: `🚫 *ممنوع إرسال الروابط أو الأرقام هنا!*\n👤 @${sender.split('@').at(0)}`,
                             mentions: [sender]
                         })
-                        await sock.groupParticipantsUpdate(remoteJid, [sender], 'remove')
                         return
                     }
                 }
             }
 
+            // التحقق من وضع البوت (خاص بالمالك فقط أم عام)
             if (global.botMode === 'private' && !isOwner) return
 
-            const prefix = global.botPrefix
-            if (!messageContent.startsWith(prefix)) return
+            // معالجة وتنفيذ الأوامر
+            if (messageContent.startsWith(global.botPrefix)) {
+                const args = messageContent.slice(global.botPrefix.length).trim().split(/ +/)
+                const commandName = args.shift().toLowerCase()
+                const command = commands.get(commandName)
 
-            const args = messageContent.slice(prefix.length).trim().split(/ +/)
-            const commandName = args.shift().toLowerCase()
-
-            const command = commands.get(commandName)
-            if (command) {
-                await command.execute(sock, m, args, remoteJid)
+                if (command) {
+                    await command.execute(sock, m, args, {
+                        isOwner,
+                        isGroup,
+                        sender,
+                        remoteJid,
+                        commands,
+                        loadCommands
+                    })
+                }
             }
         } catch (err) {
-            console.error('خطأ في معالجة الرسالة الواردة:', err)
+            console.error('خطأ أثناء معالجة الرسالة:', err)
         }
     })
 }
 
 startKakashiBot()
-                
+                        
