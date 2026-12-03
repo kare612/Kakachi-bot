@@ -15,23 +15,25 @@ module.exports = {
             );
         }
 
-        // اختيار صوت عربي (حامد) أو إنجليزي (كريستوفر) تلقائياً
         const isArabic = /[\u0600-\u06FF]/.test(text);
         const voice = isArabic ? 'ar-SA-HamedNeural' : 'en-US-ChristopherNeural';
 
-        // تنظيف النص من علامات التنصيص لمنع أخطاء الطرفية
         const safeText = text.replace(/["'\\$`]/g, '');
-        const tempAudio = path.join(__dirname, `tts_${Date.now()}.mp3`);
+        const timestamp = Date.now();
+        const rawMp3 = path.join(__dirname, `tts_${timestamp}.mp3`);
+        const finalOgg = path.join(__dirname, `tts_${timestamp}.ogg`);
 
-        const command = `edge-tts --voice "${voice}" --text "${safeText}" --write-media "${tempAudio}"`;
+        // إنشاء الصوت ثم تحويله عبر ffmpeg إلى صيغة ogg/opus الخاصة ببصمات واتساب
+        const command = `edge-tts --voice "${voice}" --text "${safeText}" --write-media "${rawMp3}" && ffmpeg -y -i "${rawMp3}" -c:a libopus -b:a 32k -ar 48000 -ac 1 "${finalOgg}"`;
 
         exec(command, async (error) => {
-            if (error || !fs.existsSync(tempAudio)) {
-                console.error('خطأ Edge-TTS:', error);
-                if (fs.existsSync(tempAudio)) fs.unlinkSync(tempAudio);
+            if (error || !fs.existsSync(finalOgg)) {
+                console.error('خطأ TTS/FFmpeg:', error);
+                if (fs.existsSync(rawMp3)) fs.unlinkSync(rawMp3);
+                if (fs.existsSync(finalOgg)) fs.unlinkSync(finalOgg);
                 return await sock.sendMessage(
                     remoteJid,
-                    { text: '❌ *تعذر تحويل النص لصوت، تأكد من تثبيت edge-tts في Termux.*' },
+                    { text: '❌ *تعذر معالجة الصوت، تأكد من تثبيت ffmpeg و edge-tts.*' },
                     { quoted: m }
                 );
             }
@@ -40,8 +42,8 @@ module.exports = {
                 await sock.sendMessage(
                     remoteJid,
                     {
-                        audio: fs.readFileSync(tempAudio),
-                        mimetype: 'audio/mpeg',
+                        audio: fs.readFileSync(finalOgg),
+                        mimetype: 'audio/ogg; codecs=opus',
                         ptt: true
                     },
                     { quoted: m }
@@ -49,9 +51,10 @@ module.exports = {
             } catch (sendErr) {
                 console.error('خطأ إرسال الصوت:', sendErr);
             } finally {
-                if (fs.existsSync(tempAudio)) fs.unlinkSync(tempAudio);
+                // تنظيف الملفات المؤقتة
+                if (fs.existsSync(rawMp3)) fs.unlinkSync(rawMp3);
+                if (fs.existsSync(finalOgg)) fs.unlinkSync(finalOgg);
             }
         });
     }
 };
-            
