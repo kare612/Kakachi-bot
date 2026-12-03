@@ -1,4 +1,5 @@
-const gplay = require('google-play-scraper');
+const gplayModule = require('google-play-scraper');
+const gplay = gplayModule.default || gplayModule;
 
 module.exports = {
     name: 'apk',
@@ -20,7 +21,6 @@ module.exports = {
         );
 
         try {
-            // البحث في جوجل بلاي للحصول على معرف الحزمة الدقيق (مثل com.whatsapp)
             const results = await gplay.search({
                 term: query,
                 num: 1
@@ -38,10 +38,9 @@ module.exports = {
             const appId = app.appId;
             const appTitle = app.title;
 
-            // رابط التحميل المباشر من خادم APKPure بدون حماية Cloudflare
+            // رابط التحميل المباشر من خادم APKPure
             const directApkUrl = 'https://apkpure.net' + appId + '?version=latest';
 
-            // إرسال ملف التطبيق مباشرة في واتساب
             await sock.sendMessage(
                 remoteJid,
                 {
@@ -56,7 +55,7 @@ module.exports = {
             console.error('خطأ إرسال APK:', error.message);
             await sock.sendMessage(
                 remoteJid,
-                { text: '❌ *تعذر إرسال التطبيق (قد يكون بصيغة XAPK أو حجمه أكبر من الحد المسموح في واتساب).* ' },
+                { text: '❌ *تعذر إرسال التطبيق (قد يكون بصيغة XAPK أو حجمه كبيراً).* ' },
                 { quoted: m }
             );
         }
