@@ -1,4 +1,4 @@
-const axios = require('axios');
+const gplay = require('google-play-scraper');
 
 module.exports = {
     name: 'apk',
@@ -20,50 +20,34 @@ module.exports = {
         );
 
         try {
-            let apkUrl = null;
-            let apkName = query;
+            // البحث في جوجل بلاي للحصول على معرف الحزمة الدقيق (مثل com.whatsapp)
+            const results = await gplay.search({
+                term: query,
+                num: 1
+            });
 
-            // المصدر الأول: API سريع ومفتوح للتطبيقات
-            try {
-                const res1 = await axios.get('https://davidcyriltech.my.id', {
-                    params: { text: query },
-                    timeout: 15000
-                });
-                if (res1.data && res1.data.status && res1.data.result && res1.data.result.dl_link) {
-                    apkUrl = res1.data.result.dl_link;
-                    apkName = res1.data.result.name || query;
-                }
-            } catch (e) {
-                console.log('تجاوز المصدر الأول...');
-            }
-
-            // المصدر الثاني (البديل): API احتياطي في حال انشغال الأول
-            if (!apkUrl) {
-                const res2 = await axios.get('https://ryzendesu.vip', {
-                    params: { query: query },
-                    timeout: 15000
-                });
-                if (res2.data && res2.data.file && res2.data.file.path) {
-                    apkUrl = res2.data.file.path;
-                    apkName = res2.data.name || query;
-                }
-            }
-
-            if (!apkUrl) {
+            if (!results || results.length === 0) {
                 return await sock.sendMessage(
                     remoteJid,
-                    { text: '❌ *لم يتم العثور على التطبيق، جرب كتابة اسمه بالإنجليزية بدقة.*' },
+                    { text: '❌ *لم يتم العثور على هذا التطبيق، تأكد من اسمه.*' },
                     { quoted: m }
                 );
             }
 
-            // إرسال ملف التطبيق مباشرة بدون صور أو روابط إضافية
+            const app = results[0];
+            const appId = app.appId;
+            const appTitle = app.title;
+
+            // رابط التحميل المباشر من خادم APKPure بدون حماية Cloudflare
+            const directApkUrl = 'https://apkpure.net' + appId + '?version=latest';
+
+            // إرسال ملف التطبيق مباشرة في واتساب
             await sock.sendMessage(
                 remoteJid,
                 {
-                    document: { url: apkUrl },
+                    document: { url: directApkUrl },
                     mimetype: 'application/vnd.android.package-archive',
-                    fileName: apkName + '.apk'
+                    fileName: appTitle + '.apk'
                 },
                 { quoted: m }
             );
@@ -72,7 +56,7 @@ module.exports = {
             console.error('خطأ إرسال APK:', error.message);
             await sock.sendMessage(
                 remoteJid,
-                { text: '❌ *تعذر إرسال ملف التطبيق (قد يكون حجمه كبيراً جداً على واتساب).* ' },
+                { text: '❌ *تعذر إرسال التطبيق (قد يكون بصيغة XAPK أو حجمه أكبر من الحد المسموح في واتساب).* ' },
                 { quoted: m }
             );
         }
