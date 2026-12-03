@@ -1,12 +1,12 @@
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const Jimp = require('jimp');
 
 module.exports = {
     name: 'setpp',
     aliases: ['تغيير_الصورة', 'صورة_المجموعة', 'setppgc'],
     async execute(sock, m, args, remoteJid) {
         try {
-            const isGroup = remoteJid.endsWith('@g.us');
-            if (!isGroup) {
+            if (!remoteJid.endsWith('@g.us')) {
                 return await sock.sendMessage(
                     remoteJid,
                     { text: '❌ *هذا الأمر يعمل داخل المجموعات فقط.*' },
@@ -14,7 +14,6 @@ module.exports = {
                 );
             }
 
-            // التحقق من وجود صورة مرفقة أو الرد على صورة
             const quoted = m.message?.extendedTextMessage?.contextInfo?.quotedMessage;
             const imageMsg = m.message?.imageMessage || quoted?.imageMessage;
 
@@ -26,15 +25,21 @@ module.exports = {
                 );
             }
 
-            // سحب بيانات الصورة مباشرة من واتساب
+            // تحميل الصورة من واتساب
             const stream = await downloadContentFromMessage(imageMsg, 'image');
             let buffer = Buffer.from([]);
             for await (const chunk of stream) {
                 buffer = Buffer.concat([buffer, chunk]);
             }
 
-            // تحديث صورة المجموعة
-            await sock.updateProfilePicture(remoteJid, buffer);
+            // معالجة الصورة وضبط أبعادها عبر Jimp لكي يقبلها واتساب كصورة بروفايل
+            const image = await Jimp.read(buffer);
+            const minDim = Math.min(image.bitmap.width, image.bitmap.height);
+            const cropped = image.crop(0, 0, minDim, minDim).resize(640, 640);
+            const finalBuffer = await cropped.getBufferAsync(Jimp.MIME_JPEG);
+
+            // تعيين الصورة للمجموعة
+            await sock.updateProfilePicture(remoteJid, finalBuffer);
 
             await sock.sendMessage(
                 remoteJid,
@@ -43,10 +48,10 @@ module.exports = {
             );
 
         } catch (error) {
-            console.error('خطأ setpp:', error.message);
+            console.error('خطأ setpp الحقيقي:', error);
             await sock.sendMessage(
                 remoteJid,
-                { text: '❌ *فشل تغيير الصورة، تأكد أن البوت مشرف (Admin) في المجموعة.*' },
+                { text: '❌ *فشل تغيير الصورة:* ' + (error.message || 'تأكد من صلاحيات الإشراف وإعدادات المجموعة') },
                 { quoted: m }
             );
         }
