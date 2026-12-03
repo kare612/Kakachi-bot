@@ -1,6 +1,6 @@
 module.exports = {
-    name: 'menu', // اسم الأمر الأساسي
-    aliases: ['اوامر', 'قائمة', 'help', 'الاوامر'], // أسماء بديلة للأمر
+    name: 'menu',
+    aliases: ['اوامر', 'قائمة', 'help', 'الاوامر'],
     async execute(sock, m, args, remoteJid) {
         const devNumber = '212715469251';
         const imageUrl = 'https://i.ibb.co/ycmbQVWq/jinwoo-amv-3993258712701242136.jpg';
@@ -136,15 +136,26 @@ module.exports = {
 
 🌑 ───『 *𝗘𝗡𝗗 𝗢𝗙 𝗦𝗛𝗔𝗗𝗢𝗪𝗦* 』─── 🌑`;
 
-        // إرسال الصورة مع القائمة ومنشن المطور
-        await sock.sendMessage(
-            remoteJid,
-            {
-                image: { url: imageUrl },
-                caption: replyText,
-                mentions: [`${devNumber}@s.whatsapp.net`]
-            },
-            { quoted: m }
-        );
+        try {
+            await sock.sendMessage(
+                remoteJid,
+                {
+                    image: { url: imageUrl }, // أو استخدم { url: './menu.jpg' } إذا رفعت الصورة محلياً
+                    caption: replyText,
+                    mentions: [`${devNumber}@s.whatsapp.net`]
+                },
+                { quoted: m }
+            );
+        } catch (error) {
+            // في حال تعطل رابط الصورة، يرسل القائمة كنص حتى لا يتوقف الأمر
+            await sock.sendMessage(
+                remoteJid,
+                {
+                    text: replyText,
+                    mentions: [`${devNumber}@s.whatsapp.net`]
+                },
+                { quoted: m }
+            );
+        }
     }
 };
