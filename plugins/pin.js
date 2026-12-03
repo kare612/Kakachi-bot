@@ -8,7 +8,7 @@ module.exports = {
         if (!query) {
             return await sock.sendMessage(
                 remoteJid,
-                { text: '⚠️ *يرجى كتابة اسم الصورة للبحث في بنترست.*\nمثال: `.pin Kakashi dark` أو `.بنترست انمي`' },
+                { text: '⚠️ *يرجى كتابة اسم الصورة للبحث في بنترست.*\nمثال: `.pin gabimaru`' },
                 { quoted: m }
             );
         }
@@ -20,32 +20,29 @@ module.exports = {
         );
 
         try {
-            // البحث في بنترست عبر واجهة البحث الداخلية واستخراج روابط الصور الأصلية
-            const response = await axios.get('https://pinterest.com', {
+            // البحث المباشر في الصور المرفوعة على خوادم بنترست (://pinimg.com) بدون كوكيز
+            const searchQuery = query + ' site:pinterest.com';
+            const response = await axios.get('https://bing.com', {
                 params: {
-                    source_url: '/search/pins/?q=' + encodeURIComponent(query),
-                    data: JSON.stringify({
-                        options: {
-                            query: query,
-                            scope: 'pins',
-                            auto_correction_disabled: false
-                        },
-                        context: {}
-                    })
+                    q: searchQuery,
+                    first: 1,
+                    count: 20,
+                    adlt: 'off'
                 },
                 headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                    'X-Requested-With': 'XMLHttpRequest'
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
                 }
             });
 
-            const results = response.data?.resource_response?.data?.results || [];
-            // جمع روابط الصور الأصلية عالية الدقة
-            const images = results
-                .map(item => item.images?.orig?.url || item.images?.['736x']?.url)
-                .filter(Boolean);
+            const html = response.data || '';
+            // استخراج روابط صور بنترست الأصلية عالية الدقة فقط
+            const regex = /https:\/\/i\.pinimg\.com\/[^"'\s\\]+?\.(?:jpg|jpeg|png|webp)/gi;
+            const matches = html.match(regex) || [];
 
-            if (images.length === 0) {
+            // إزالة الروابط المكررة وتفضيل الدقة العالية
+            const uniqueImages = [...new Set(matches)].filter(url => !url.includes('75x75') && !url.includes('140x'));
+
+            if (uniqueImages.length === 0) {
                 return await sock.sendMessage(
                     remoteJid,
                     { text: '❌ *لم يتم العثور على صور لهذا البحث، جرب كلمات أخرى.*' },
@@ -53,15 +50,15 @@ module.exports = {
                 );
             }
 
-            // اختيار صورة عشوائية من أفضل 10 نتائج للتنويع في كل مرة
-            const topImages = images.slice(0, 10);
+            // اختيار صورة عشوائية من أفضل 10 صور
+            const topImages = uniqueImages.slice(0, 10);
             const randomImage = topImages[Math.floor(Math.random() * topImages.length)];
 
             await sock.sendMessage(
                 remoteJid,
                 {
                     image: { url: randomImage },
-                    caption: '📌 *نتيجة البحث في بنترست:* ' + query
+                    caption: '📌 *نتيجة بنترست:* ' + query
                 },
                 { quoted: m }
             );
