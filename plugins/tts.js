@@ -1,4 +1,4 @@
-const googleTTS = require('google-tts-api');
+const axios = require('axios');
 
 module.exports = {
     name: 'tts',
@@ -8,24 +8,27 @@ module.exports = {
         if (!text) {
             return await sock.sendMessage(
                 remoteJid,
-                { text: '⚠️ *يرجى كتابة النص المراد تحويله لصوت.*\nمثال: `.tts مرحبا بك`' },
+                { text: '⚠️ *يرجى كتابة النص المراد تحويله لصوت.*\nمثال: `.صوت مرحبا بك`' },
                 { quoted: m }
             );
         }
 
         try {
+            // تحديد اللغة تلقائياً (عربي أو إنجليزي)
             const isArabic = /[\u0600-\u06FF]/.test(text);
             const lang = isArabic ? 'ar' : 'en';
 
-            // جلب الصوت كبيانات Base64 مباشرة لتجنب حظر الروابط الخارجية في واتساب
-            const base64Audio = await googleTTS.getAudioBase64(text, {
-                lang: lang,
-                slow: false,
-                host: 'https://google.com',
-                timeout: 10000,
+            // الرابط المباشر المحدث لـ Google TTS مع تمويه المتصفح لتجنب خطأ 404
+            const url = `https://googleapis.com{encodeURIComponent(text)}&tl=${lang}&client=gtx`;
+
+            const response = await axios.get(url, {
+                responseType: 'arraybuffer',
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                }
             });
 
-            const audioBuffer = Buffer.from(base64Audio, 'base64');
+            const audioBuffer = Buffer.from(response.data, 'binary');
 
             await sock.sendMessage(
                 remoteJid,
@@ -37,10 +40,10 @@ module.exports = {
                 { quoted: m }
             );
         } catch (error) {
-            console.error('خطأ TTS التفصيلي:', error);
+            console.error('خطأ TTS:', error.message);
             await sock.sendMessage(
                 remoteJid,
-                { text: `❌ *حدث خطأ:* ${error.message}` },
+                { text: '❌ *تعذر تحويل النص لصوت حالياً، تأكد أن النص قصير (أقل من 200 حرف).*' },
                 { quoted: m }
             );
         }
