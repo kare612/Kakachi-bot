@@ -1,4 +1,5 @@
 const axios = require('axios');
+const cheerio = require('cheerio');
 
 module.exports = {
     name: 'pin',
@@ -20,29 +21,39 @@ module.exports = {
         );
 
         try {
-            // البحث المباشر في الصور المرفوعة على خوادم بنترست (://pinimg.com) بدون كوكيز
-            const searchQuery = query + ' site:pinterest.com';
-            const response = await axios.get('https://bing.com', {
+            const searchUrl = ['https:', '', '://bing.com', 'images', 'search'].join('/');
+            const response = await axios.get(searchUrl, {
                 params: {
-                    q: searchQuery,
-                    first: 1,
-                    count: 20,
-                    adlt: 'off'
+                    q: query + ' pinterest',
+                    form: 'HDRSC2',
+                    first: 1
                 },
                 headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
                 }
             });
 
-            const html = response.data || '';
-            // استخراج روابط صور بنترست الأصلية عالية الدقة فقط
-            const regex = /https:\/\/i\.pinimg\.com\/[^"'\s\\]+?\.(?:jpg|jpeg|png|webp)/gi;
-            const matches = html.match(regex) || [];
+            const $ = cheerio.load(response.data);
+            const images = [];
 
-            // إزالة الروابط المكررة وتفضيل الدقة العالية
-            const uniqueImages = [...new Set(matches)].filter(url => !url.includes('75x75') && !url.includes('140x'));
+            // قراءة روابط الصور النظيفة مباشرة من خصائص عناصر Bing
+            $('a.iusc').each((i, el) => {
+                const mAttr = $(el).attr('m');
+                if (mAttr) {
+                    try {
+                        const data = JSON.parse(mAttr);
+                        if (data && data.murl) {
+                            images.push(data.murl);
+                        }
+                    } catch (e) {}
+                }
+            });
 
-            if (uniqueImages.length === 0) {
+            // تفضيل روابط بنترست الأصلية أولاً، وإن لم توجد يأخذ أي صورة عالية الدقة للبحث
+            const pinImages = images.filter(url => url.includes('pinimg.com'));
+            const finalPool = pinImages.length > 0 ? pinImages : images;
+
+            if (finalPool.length === 0) {
                 return await sock.sendMessage(
                     remoteJid,
                     { text: '❌ *لم يتم العثور على صور لهذا البحث، جرب كلمات أخرى.*' },
@@ -50,8 +61,7 @@ module.exports = {
                 );
             }
 
-            // اختيار صورة عشوائية من أفضل 10 صور
-            const topImages = uniqueImages.slice(0, 10);
+            const topImages = finalPool.slice(0, 10);
             const randomImage = topImages[Math.floor(Math.random() * topImages.length)];
 
             await sock.sendMessage(
@@ -67,7 +77,7 @@ module.exports = {
             console.error('خطأ Pinterest:', error.message);
             await sock.sendMessage(
                 remoteJid,
-                { text: '❌ *حدث خطأ أثناء جلب الصورة من بنترست، حاول مرة أخرى.*' },
+                { text: '❌ *حدث خطأ أثناء جلب الصورة، حاول مرة أخرى.*' },
                 { quoted: m }
             );
         }
