@@ -2,74 +2,98 @@ const axios = require('axios');
 
 module.exports = {
     name: 'apk',
-    aliases: ['تطبيق', 'تطبيقات', 'app', 'برنامج'],
+    aliases: ['تطبيق', 'app', 'تحميل_تطبيق'],
     async execute(sock, m, args, remoteJid) {
         const query = args.join(' ').trim();
         if (!query) {
-            return sock.sendMessage(
+            return await sock.sendMessage(
                 remoteJid,
-                { text: '❌ اكتب اسم التطبيق بعد الأمر.\nمثال: `.تطبيق واتساب` أو `.apk minecraft`' },
+                { text: '⚠️ *يرجى كتابة اسم التطبيق بعد الأمر.*\nمثال: `.apk WhatsApp` أو `.تطبيق CapCut`' },
                 { quoted: m }
             );
         }
 
-        await sock.sendMessage(remoteJid, { text: `🔍 *جاري البحث عن تطبيق:* ${query}...` }, { quoted: m });
+        await sock.sendMessage(
+            remoteJid,
+            { text: '🔍 *جاري البحث عن التطبيق وتجهيزه للتحميل...*' },
+            { quoted: m }
+        );
 
         try {
-            // البحث في قاعدة بيانات Aptoide المجانية
-            const searchUrl = `https://aptoide.com{encodeURIComponent(query)}&limit=1`;
-            const { data } = await axios.get(searchUrl);
+            // البحث في قاعدة بيانات Aptoide الرسمية
+            const res = await axios.get('https://aptoide.com', {
+                params: {
+                    query: query,
+                    limit: 1
+                }
+            });
 
-            const app = data?.datalist?.list?.[0];
-            if (!app || !app.file?.path) {
-                return sock.sendMessage(
+            const apps = res.data?.datalist?.list;
+            if (!apps || apps.length === 0) {
+                return await sock.sendMessage(
                     remoteJid,
-                    { text: '❌ لم يتم العثور على التطبيق المطلوب، جرب كتابة الاسم بالإنجليزية.' },
+                    { text: '❌ *لم يتم العثور على هذا التطبيق، تأكد من كتابة اسمه بالإنجليزية بشكل صحيح.*' },
                     { quoted: m }
                 );
             }
 
-            // حساب حجم التطبيق بالميجابايت
-            const sizeInMB = (app.file.filesize / (1024 * 1024)).toFixed(2);
+            const app = apps[0];
+            const appName = app.name;
+            const packageName = app.package;
+            const version = app.file?.vername || 'غير معروف';
+            const sizeBytes = app.file?.filesize || 0;
+            const sizeMB = (sizeBytes / (1024 * 1024)).toFixed(2);
+            const downloadUrl = app.file?.path;
+            const iconUrl = app.icon;
 
-            // حماية السيرفر و Termux من توقف الرام إذا كان التطبيق كبيراً جداً
-            if (parseFloat(sizeInMB) > 100) {
-                return sock.sendMessage(
+            if (!downloadUrl) {
+                return await sock.sendMessage(
+                    remoteJid,
+                    { text: '❌ *رابط تحميل هذا التطبيق غير متوفر حالياً.*' },
+                    { quoted: m }
+                );
+            }
+
+            // التحقق من الحجم لتجنب تعليق Termux أو رفض واتساب (الحد الأقصى 100 ميغا)
+            if (sizeBytes > 100 * 1024 * 1024) {
+                return await sock.sendMessage(
                     remoteJid,
                     {
-                        text: `⚠️ حجم تطبيق *${app.name}* كبير جداً (${sizeInMB} MB).\n📥 يمكنك تحميله مباشرة من الرابط:\n${app.file.path}`
+                        image: { url: iconUrl },
+                        caption: `📦 *اسم التطبيق:* ${appName}\n📌 *الإصدار:* ${version}\n⚖️ *الحجم:* ${sizeMB} MB\n\n⚠️ *حجم التطبيق كبير جداً للإرسال المباشر عبر واتساب، يمكنك تحميله من الرابط:*\n${downloadUrl}`
                     },
                     { quoted: m }
                 );
             }
 
-            // إرسال معلومات التطبيق وصورته قبل رفع الملف
-            const caption = `📱 *اسم التطبيق:* ${app.name}\n📦 *الإصدار:* ${app.file.vername || 'غير محدد'}\n⚖️ *الحجم:* ${sizeInMB} MB\n⏳ *جاري رفع وإرسال ملف APK...*`;
-            
-            if (app.icon) {
-                await sock.sendMessage(remoteJid, { image: { url: app.icon }, caption }, { quoted: m });
-            } else {
-                await sock.sendMessage(remoteJid, { text: caption }, { quoted: m });
-            }
-
-            // إرسال ملف التطبيق بصيغة APK مباشرة عبر الرابط
+            // إرسال معلومات التطبيق وأيقونته أولاً
             await sock.sendMessage(
                 remoteJid,
                 {
-                    document: { url: app.file.path },
-                    mimetype: 'application/vnd.android.package-archive',
-                    fileName: `${app.name}.apk`
+                    image: { url: iconUrl },
+                    caption: `📦 *اسم التطبيق:* ${appName}\n🆔 *الحزمة:* ${packageName}\n📌 *الإصدار:* ${version}\n⚖️ *الحجم:* ${sizeMB} MB\n\n⏳ *جاري إرسال ملف APK، انتظر قليلاً...*`
                 },
                 { quoted: m }
             );
 
-        } catch (err) {
+            // إرسال ملف التطبيق بصيغة APK
             await sock.sendMessage(
                 remoteJid,
-                { text: `❌ حدث خطأ أثناء جلب التطبيق: ${err.message}` },
+                {
+                    document: { url: downloadUrl },
+                    mimetype: 'application/vnd.android.package-archive',
+                    fileName: appName + '.apk'
+                },
+                { quoted: m }
+            );
+
+        } catch (error) {
+            console.error('خطأ جلب التطبيق:', error.message);
+            await sock.sendMessage(
+                remoteJid,
+                { text: '❌ *حدث خطأ أثناء جلب التطبيق، حاول مرة أخرى بعد قليل.*' },
                 { quoted: m }
             );
         }
     }
 };
-                
