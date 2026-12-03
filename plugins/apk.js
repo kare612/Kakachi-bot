@@ -12,7 +12,7 @@ module.exports = {
         if (!query) {
             return await sock.sendMessage(
                 remoteJid,
-                { text: '⚠️ *اكتب اسم التطبيق بعد الأمر.*\nمثال: `.apk Facebook Lite`' },
+                { text: '⚠️ *اكتب اسم التطبيق بعد الأمر.*\nمثال: `.apk WhatsApp`' },
                 { quoted: m }
             );
         }
@@ -46,26 +46,18 @@ module.exports = {
             const baseUrl = ['https:', '', 'd.apkpure.net', 'b', 'APK', appId].join('/');
             const directApkUrl = baseUrl + '?version=latest';
 
-            // تحميل الملف باستخدام axios مع تعريف المتصفح لتجاوز الحظر
+            // تحميل الملف بدون حد أقصى للحجم وبدون مهلة زمنية قصيرة
             const response = await axios({
                 method: 'GET',
                 url: directApkUrl,
                 responseType: 'stream',
-                timeout: 30000,
+                timeout: 0,
+                maxContentLength: Infinity,
+                maxBodyLength: Infinity,
                 headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
                 }
             });
-
-            // التحقق من الحجم (تجنب تعليق الهاتف بالملفات الضخمة فوق 80 ميغا)
-            const contentLength = parseInt(response.headers['content-length'] || '0', 10);
-            if (contentLength > 80 * 1024 * 1024) {
-                return await sock.sendMessage(
-                    remoteJid,
-                    { text: '⚠️ *حجم التطبيق كبير جداً (' + Math.round(contentLength / (1024 * 1024)) + ' MB) ولا يمكن إرساله عبر واتساب.*' },
-                    { quoted: m }
-                );
-            }
 
             const writer = fs.createWriteStream(tempApk);
             response.data.pipe(writer);
@@ -75,11 +67,11 @@ module.exports = {
                 writer.on('error', reject);
             });
 
-            // إرسال التطبيق بعد اكتمال تحميله
+            // إرسال الملف عبر مساره مباشرة للحفاظ على رام الهاتف مع أي حجم
             await sock.sendMessage(
                 remoteJid,
                 {
-                    document: fs.readFileSync(tempApk),
+                    document: { url: tempApk },
                     mimetype: 'application/vnd.android.package-archive',
                     fileName: appTitle + '.apk'
                 },
@@ -90,10 +82,11 @@ module.exports = {
             console.error('خطأ إرسال APK:', error.message);
             await sock.sendMessage(
                 remoteJid,
-                { text: '❌ *تعذر تحميل التطبيق (قد يكون بصيغة XAPK أو محمياً).* ' },
+                { text: '❌ *تعذر تحميل التطبيق (قد يكون بصيغة XAPK).* ' },
                 { quoted: m }
             );
         } finally {
+            // حذف الملف المؤقت بعد الإرسال لتوفير مساحة الهاتف
             if (fs.existsSync(tempApk)) fs.unlinkSync(tempApk);
         }
     }
