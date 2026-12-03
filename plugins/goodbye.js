@@ -1,52 +1,76 @@
 module.exports = {
     name: 'goodbye',
-    aliases: ['الوداع', 'وداع'],
+    aliases: ['وداع', 'الوداع', 'تفعيل_الوداع'],
     async execute(sock, m, args, remoteJid) {
+        // ربط حدث الوداع التلقائي مرة واحدة فقط عند استخدام الأمر أو تحميله
+        if (!global.goodbyeListenerAttached) {
+            global.goodbyeListenerAttached = true;
+
+            sock.ev.on('group-participants.update', async (anu) => {
+                try {
+                    const { id, participants, action } = anu;
+                    if (action !== 'remove') return;
+
+                    if (global.goodbyeDisabled && global.goodbyeDisabled[id]) return;
+
+                    const metadata = await sock.groupMetadata(id);
+                    const groupName = metadata.subject;
+
+                    for (const userJid of participants) {
+                        const userNumber = userJid.split('@')[0];
+
+                        // جلب صورة البروفايل الشخصية للعضو المغادر
+                        let ppUrl;
+                        try {
+                            ppUrl = await sock.profilePictureUrl(userJid, 'image');
+                        } catch {
+                            ppUrl = 'https://ibb.co';
+                        }
+
+                        const goodbyeText =
+                            '🌑 ───『 *وداعـاً يـا صـاحـب الـظـلال* 』─── 🌑\n\n' +
+                            '👤 *العضو المغادر:* @' + userNumber + '\n' +
+                            '🏰 *المجموعة:* ' + groupName + '\n\n' +
+                            '🕯️ *لقد غادر هذا المكان... نتمنى له التوفيق أينما حلّ!* 🕯️';
+
+                        await sock.sendMessage(id, {
+                            image: { url: ppUrl },
+                            caption: goodbyeText,
+                            mentions: [userJid]
+                        });
+                    }
+                } catch (err) {
+                    console.error('خطأ في رسالة الوداع:', err.message);
+                }
+            });
+        }
+
+        // التحكم بالتفعيل والتعطيل في المجموعة
         if (!remoteJid.endsWith('@g.us')) {
-            return sock.sendMessage(remoteJid, { text: '❌ للمجموعات فقط.' }, { quoted: m });
+            return await sock.sendMessage(
+                remoteJid,
+                { text: '❌ *هذا الأمر يعمل داخل المجموعات فقط.*' },
+                { quoted: m }
+            );
         }
 
-        global.goodbyeGroups = global.goodbyeGroups || {};
-        const option = args.at(0)?.toLowerCase();
+        global.goodbyeDisabled = global.goodbyeDisabled || {};
+        const option = args[0]?.toLowerCase();
 
-        if (option === 'on' || option === 'تفعيل') {
-            global.goodbyeGroups[remoteJid] = true;
-            return sock.sendMessage(remoteJid, { text: '🌑 *تم تفعيل رسالة الوداع بصورة الملف الشخصي في هذه المجموعة.*' }, { quoted: m });
-        } else if (option === 'off' || option === 'ايقاف') {
-            global.goodbyeGroups[remoteJid] = false;
-            return sock.sendMessage(remoteJid, { text: '🕯️ *تم إيقاف رسالة الوداع.*' }, { quoted: m });
+        if (option === 'off' || option === 'تعطيل' || option === 'ايقاف') {
+            global.goodbyeDisabled[remoteJid] = true;
+            return await sock.sendMessage(
+                remoteJid,
+                { text: '🔕 *تم تعطيل رسائل الوداع في هذه المجموعة.*' },
+                { quoted: m }
+            );
         } else {
-            return sock.sendMessage(remoteJid, { text: '⚙️ اكتب `.goodbye تفعيل` أو `.goodbye ايقاف`' }, { quoted: m });
-        }
-    },
-
-    // دالة إرسال الوداع بصورة البروفايل عند مغادرة أو طرد عضو
-    async onLeave(sock, groupId, participants) {
-        if (!global.goodbyeGroups?.[groupId]) return;
-
-        const meta = await sock.groupMetadata(groupId);
-        const fallbackImg = 'https://ibb.co';
-
-        for (const user of participants) {
-            let ppUrl;
-            try {
-                ppUrl = await sock.profilePictureUrl(user, 'image');
-            } catch {
-                ppUrl = fallbackImg;
-            }
-
-            const caption = `🕯️ ───『 *وداعـاً مـن الـظـلال* 』─── 🕯️\n\n` +
-                            `👤 *المغادر:* @${user.split('@').at(0)}\n` +
-                            `🏰 *المجموعة:* ${meta.subject}\n` +
-                            `👥 *المتبقون:* ${meta.participants.length}\n\n` +
-                            `🌑 *غادر أحدهم عالم الظلام...*`;
-
-            try {
-                await sock.sendMessage(groupId, { image: { url: ppUrl }, caption, mentions: [user] });
-            } catch {
-                await sock.sendMessage(groupId, { text: caption, mentions: [user] });
-            }
+            global.goodbyeDisabled[remoteJid] = false;
+            return await sock.sendMessage(
+                remoteJid,
+                { text: '🔔 *تم تفعيل الوداع التلقائي بصورة البروفايل في هذه المجموعة!*' },
+                { quoted: m }
+            );
         }
     }
 };
-  
