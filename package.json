@@ -1,14 +1,13 @@
 {
-  "name": "kakachi-bot",
+  "name": "kakashi-dark-bot",
   "version": "1.0.0",
-  "description": "WhatsApp Bot for Termux",
+  "description": "WhatsApp Bot",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
   },
   "dependencies": {
-    "@hapi/boom": "^10.0.1",
     "@whiskeysockets/baileys": "^6.7.9",
-    "pino": "^8.19.0"
+    "pino": "^9.5.0"
   }
 }
