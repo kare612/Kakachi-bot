@@ -8,36 +8,39 @@ module.exports = {
         if (!text) {
             return await sock.sendMessage(
                 remoteJid,
-                { text: '⚠️ *يرجى كتابة النص المراد تحويله لصوت.*\nمثال: `.tts مرحبا بك في بوت كاكاشي`' },
+                { text: '⚠️ *يرجى كتابة النص المراد تحويله لصوت.*\nمثال: `.tts مرحبا بك`' },
                 { quoted: m }
             );
         }
 
         try {
-            // تحديد اللغة تلقائياً (عربي إذا احتوى على حروف عربية، وإلا إنجليزي)
             const isArabic = /[\u0600-\u06FF]/.test(text);
             const lang = isArabic ? 'ar' : 'en';
 
-            const url = googleTTS.getAudioUrl(text, {
+            // جلب الصوت كبيانات Base64 مباشرة لتجنب حظر الروابط الخارجية في واتساب
+            const base64Audio = await googleTTS.getAudioBase64(text, {
                 lang: lang,
                 slow: false,
                 host: 'https://google.com',
+                timeout: 10000,
             });
+
+            const audioBuffer = Buffer.from(base64Audio, 'base64');
 
             await sock.sendMessage(
                 remoteJid,
                 {
-                    audio: { url: url },
-                    mimetype: 'audio/mp4',
-                    ptt: true // إرساله كرسالة صوتية مسجلة في واتساب
+                    audio: audioBuffer,
+                    mimetype: 'audio/mpeg',
+                    ptt: true
                 },
                 { quoted: m }
             );
         } catch (error) {
-            console.error('خطأ TTS:', error);
+            console.error('خطأ TTS التفصيلي:', error);
             await sock.sendMessage(
                 remoteJid,
-                { text: '❌ *تعذر تحويل النص إلى صوت، تأكد أن النص أقل من 200 حرف.*' },
+                { text: `❌ *حدث خطأ:* ${error.message}` },
                 { quoted: m }
             );
         }
