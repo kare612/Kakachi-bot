@@ -109,4 +109,46 @@ async function startKakashiBot() {
             console.log('✅ بنجاح! بوت كاكاشي متصل برقمك وشغال الآن.')
         }
     })
-            
+
+    // معالجة الرسائل والأوامر
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+        if (type !== 'notify') return
+        const m = messages[0]
+        if (!m.message || m.key.fromMe) return
+
+        const remoteJid = m.key.remoteJid
+        const sender = m.key.participant || remoteJid
+        const senderNumber = sender.split('@')[0]
+
+        if (global.bannedUsers.has(senderNumber)) return
+
+        const body = m.message.conversation ||
+                     m.message.extendedTextMessage?.text ||
+                     m.message.imageMessage?.caption ||
+                     m.message.videoMessage?.caption || ''
+
+        if (!body.startsWith(global.botPrefix)) return
+
+        const isOwner = OWNER_IDS.includes(senderNumber)
+        if (global.botMode === 'private' && !isOwner) return
+
+        const args = body.slice(global.botPrefix.length).trim().split(/ +/)
+        const commandName = args.shift().toLowerCase()
+
+        const command = commands.get(commandName)
+        if (command) {
+            try {
+                await command.execute(sock, m, args, remoteJid)
+            } catch (err) {
+                console.error(`❌ خطأ أثناء تنفيذ الأمر ${commandName}:`, err)
+            }
+        }
+    })
+}
+
+// منع توقف البوت في الاستضافة بسبب الأخطاء غير المتوقعة
+process.on('uncaughtException', (err) => console.error('خطأ غير متوقع:', err))
+process.on('unhandledRejection', (err) => console.error('رفض غير معالج:', err))
+
+startKakashiBot()
+                                                    
