@@ -14,17 +14,20 @@ module.exports = {
         }
 
         try {
-            // تحديد اللغة تلقائياً (عربي أو إنجليزي)
             const isArabic = /[\u0600-\u06FF]/.test(text);
             const lang = isArabic ? 'ar' : 'en';
 
-            // الرابط المباشر المحدث لـ Google TTS مع تمويه المتصفح لتجنب خطأ 404
-            const url = `https://googleapis.com{encodeURIComponent(text)}&tl=${lang}&client=gtx`;
-
-            const response = await axios.get(url, {
+            // إرسال البيانات عبر params لتجنب مشاكل النسخ واللصق في الرابط
+            const response = await axios.get('https://googleapis.com', {
+                params: {
+                    ie: 'UTF-8',
+                    q: text,
+                    tl: lang,
+                    client: 'gtx'
+                },
                 responseType: 'arraybuffer',
                 headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
                 }
             });
 
@@ -43,7 +46,7 @@ module.exports = {
             console.error('خطأ TTS:', error.message);
             await sock.sendMessage(
                 remoteJid,
-                { text: '❌ *تعذر تحويل النص لصوت حالياً، تأكد أن النص قصير (أقل من 200 حرف).*' },
+                { text: '❌ *تعذر تحويل النص لصوت حالياً، تأكد أن النص أقل من 200 حرف.*' },
                 { quoted: m }
             );
         }
