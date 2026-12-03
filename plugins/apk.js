@@ -38,8 +38,9 @@ module.exports = {
             const appId = app.appId;
             const appTitle = app.title;
 
-            // رابط التحميل المباشر من خادم APKPure
-            const directApkUrl = 'https://apkpure.net' + appId + '?version=latest';
+            // بناء الرابط بطريقة آمنة تماماً تمنع الهاتف من حذف الشرطات المائلة عند النسخ
+            const baseUrl = ['https:', '', 'd.apkpure.net', 'b', 'APK', appId].join('/');
+            const directApkUrl = baseUrl + '?version=latest';
 
             await sock.sendMessage(
                 remoteJid,
@@ -55,7 +56,7 @@ module.exports = {
             console.error('خطأ إرسال APK:', error.message);
             await sock.sendMessage(
                 remoteJid,
-                { text: '❌ *تعذر إرسال التطبيق (قد يكون بصيغة XAPK أو حجمه كبيراً).* ' },
+                { text: '❌ *تعذر إرسال التطبيق (قد يكون بصيغة XAPK أو حجمه كبيراً جداً على واتساب).* ' },
                 { quoted: m }
             );
         }
