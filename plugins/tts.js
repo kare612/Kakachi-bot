@@ -1,4 +1,6 @@
-const axios = require('axios');
+const { exec } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 
 module.exports = {
     name: 'tts',
@@ -13,42 +15,43 @@ module.exports = {
             );
         }
 
-        try {
-            const isArabic = /[\u0600-\u06FF]/.test(text);
-            const lang = isArabic ? 'ar' : 'en';
+        // اختيار صوت عربي (حامد) أو إنجليزي (كريستوفر) تلقائياً
+        const isArabic = /[\u0600-\u06FF]/.test(text);
+        const voice = isArabic ? 'ar-SA-HamedNeural' : 'en-US-ChristopherNeural';
 
-            // إرسال البيانات عبر params لتجنب مشاكل النسخ واللصق في الرابط
-            const response = await axios.get('https://googleapis.com', {
-                params: {
-                    ie: 'UTF-8',
-                    q: text,
-                    tl: lang,
-                    client: 'gtx'
-                },
-                responseType: 'arraybuffer',
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-                }
-            });
+        // تنظيف النص من علامات التنصيص لمنع أخطاء الطرفية
+        const safeText = text.replace(/["'\\$`]/g, '');
+        const tempAudio = path.join(__dirname, `tts_${Date.now()}.mp3`);
 
-            const audioBuffer = Buffer.from(response.data, 'binary');
+        const command = `edge-tts --voice "${voice}" --text "${safeText}" --write-media "${tempAudio}"`;
 
-            await sock.sendMessage(
-                remoteJid,
-                {
-                    audio: audioBuffer,
-                    mimetype: 'audio/mpeg',
-                    ptt: true
-                },
-                { quoted: m }
-            );
-        } catch (error) {
-            console.error('خطأ TTS:', error.message);
-            await sock.sendMessage(
-                remoteJid,
-                { text: '❌ *تعذر تحويل النص لصوت حالياً، تأكد أن النص أقل من 200 حرف.*' },
-                { quoted: m }
-            );
-        }
+        exec(command, async (error) => {
+            if (error || !fs.existsSync(tempAudio)) {
+                console.error('خطأ Edge-TTS:', error);
+                if (fs.existsSync(tempAudio)) fs.unlinkSync(tempAudio);
+                return await sock.sendMessage(
+                    remoteJid,
+                    { text: '❌ *تعذر تحويل النص لصوت، تأكد من تثبيت edge-tts في Termux.*' },
+                    { quoted: m }
+                );
+            }
+
+            try {
+                await sock.sendMessage(
+                    remoteJid,
+                    {
+                        audio: fs.readFileSync(tempAudio),
+                        mimetype: 'audio/mpeg',
+                        ptt: true
+                    },
+                    { quoted: m }
+                );
+            } catch (sendErr) {
+                console.error('خطأ إرسال الصوت:', sendErr);
+            } finally {
+                if (fs.existsSync(tempAudio)) fs.unlinkSync(tempAudio);
+            }
+        });
     }
 };
+            
