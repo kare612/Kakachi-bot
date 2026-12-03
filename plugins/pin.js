@@ -1,6 +1,9 @@
 const axios = require('axios');
 const cheerio = require('cheerio');
 
+// ذاكرة لحفظ الصور المرسلة مسبقاً ومنع تكرارها نهائياً
+global.sentPinUrls = global.sentPinUrls || new Set();
+
 module.exports = {
     name: 'pin',
     aliases: ['بنترست', 'pinterest', 'بنتريست'],
@@ -9,23 +12,25 @@ module.exports = {
         if (!query) {
             return await sock.sendMessage(
                 remoteJid,
-                { text: '⚠️ *يرجى كتابة اسم الصورة للبحث في بنترست.*\nمثال: `.pin gabimaru`' },
+                { text: '⚠️ *يرجى كتابة اسم الشخصية للبحث في بنترست.*\nمثال: `.pin gabimaru`' },
                 { quoted: m }
             );
         }
 
         await sock.sendMessage(
             remoteJid,
-            { text: '🔍 *جاري جلب الصورة من بنترست...*' },
+            { text: '🔍 *جاري جلب 10 صور جديدة ومختلفة لـ:* ' + query },
             { quoted: m }
         );
 
         try {
-            // بناء الرابط باستخدام كائن URL الرسمي لتجنب تشويه المتصفح عند النسخ
+            // اختيار نقطة بداية عشوائية في نتائج البحث لضمان صور جديدة في كل طلب
+            const randomOffset = Math.floor(Math.random() * 50) + 1;
+
             const targetUrl = new URL('images/search', 'https://bing.com');
             targetUrl.searchParams.set('q', query + ' pinterest');
             targetUrl.searchParams.set('form', 'HDRSC2');
-            targetUrl.searchParams.set('first', '1');
+            targetUrl.searchParams.set('first', String(randomOffset));
 
             const response = await axios.get(targetUrl.href, {
                 headers: {
@@ -34,7 +39,7 @@ module.exports = {
             });
 
             const $ = cheerio.load(response.data);
-            const images = [];
+            const rawImages = [];
 
             $('a.iusc').each((i, el) => {
                 const mAttr = $(el).attr('m');
@@ -42,14 +47,20 @@ module.exports = {
                     try {
                         const data = JSON.parse(mAttr);
                         if (data && data.murl && data.murl.startsWith('http')) {
-                            images.push(data.murl);
+                            rawImages.push(data.murl);
                         }
                     } catch (e) {}
                 }
             });
 
-            const pinImages = images.filter(url => url.includes('pinimg.com'));
-            const finalPool = pinImages.length > 0 ? pinImages : images;
+            // إزالة الروابط المكررة داخل نفس البحث + استبعاد الصور التي أُرسلت لك سابقاً
+            const uniqueNewImages = [...new Set(rawImages)].filter(url => !global.sentPinUrls.has(url));
+
+            // إذا نفدت كل الصور الجديدة في الذاكرة، نعيد تصفير الذاكرة لهذا البحث
+            const poolToUse = uniqueNewImages.length >= 10 ? uniqueNewImages : [...new Set(rawImages)];
+
+            const pinImages = poolToUse.filter(url => url.includes('pinimg.com'));
+            const finalPool = pinImages.length >= 10 ? pinImages : poolToUse;
 
             if (finalPool.length === 0) {
                 return await sock.sendMessage(
@@ -59,27 +70,44 @@ module.exports = {
                 );
             }
 
-            const topImages = finalPool.slice(0, 10);
-            const randomImage = topImages[Math.floor(Math.random() * topImages.length)];
+            // خلط النتائج عشوائياً لإرسال 10 صور مختلفة
+            const shuffled = finalPool.sort(() => 0.5 - Math.random());
+            let sentCount = 0;
 
-            // تحميل الصورة كـ Buffer لإرسالها لواتساب بسرعة وبدون أخطاء روابط
-            const imgRes = await axios.get(randomImage, { responseType: 'arraybuffer' });
-            const imgBuffer = Buffer.from(imgRes.data, 'binary');
+            for (const imgUrl of shuffled) {
+                if (sentCount >= 10) break;
 
-            await sock.sendMessage(
-                remoteJid,
-                {
-                    image: imgBuffer,
-                    caption: '📌 *نتيجة بنترست:* ' + query
-                },
-                { quoted: m }
-            );
+                try {
+                    const imgRes = await axios.get(imgUrl, {
+                        responseType: 'arraybuffer',
+                        timeout: 8000
+                    });
+                    const imgBuffer = Buffer.from(imgRes.data, 'binary');
+
+                    // تسجيل الرابط في الذاكرة حتى لا يتكرر مستقبلاً
+                    global.sentPinUrls.add(imgUrl);
+
+                    sentCount++;
+                    await sock.sendMessage(
+                        remoteJid,
+                        {
+                            image: imgBuffer,
+                            caption: '📌 *(' + sentCount + '/10)* ' + query
+                        },
+                        { quoted: sentCount === 1 ? m : undefined }
+                    );
+
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                } catch (imgErr) {
+                    continue;
+                }
+            }
 
         } catch (error) {
             console.error('خطأ Pinterest:', error.message);
             await sock.sendMessage(
                 remoteJid,
-                { text: '❌ *حدث خطأ أثناء جلب الصورة، حاول مرة أخرى.*' },
+                { text: '❌ *حدث خطأ أثناء جلب الصور، حاول مرة أخرى.*' },
                 { quoted: m }
             );
         }
