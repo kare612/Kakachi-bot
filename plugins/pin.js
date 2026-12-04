@@ -16,12 +16,12 @@ module.exports = {
 
             await sock.sendMessage(
                 remoteJid,
-                { text: `🔍 *جاري جلب 10 صور لـ "${text}"...*` },
+                { text: '🔍 *جاري جلب 10 صور لـ "' + text + '"...*' },
                 { quoted: m }
             );
 
-            // البحث عبر واجهة JSON مفتوحة لا تحظر الاستضافات
-            const response = await axios.get(`https://reddit.com{encodeURIComponent(text)}&limit=25`, {
+            const apiUrl = 'https://reddit.com' + encodeURIComponent(text) + '&limit=30';
+            const response = await axios.get(apiUrl, {
                 headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
             });
 
@@ -33,7 +33,7 @@ module.exports = {
             if (imageUrls.length === 0) {
                 return await sock.sendMessage(
                     remoteJid,
-                    { text: '❌ *لم أجد صوراً مطابقة لبحثك، جرب كلمة بالإنجليزية.*' },
+                    { text: '❌ *لم أجد صوراً مطابقة لبحثك، جرب كلمة أخرى.*' },
                     { quoted: m }
                 );
             }
@@ -46,7 +46,7 @@ module.exports = {
                         remoteJid,
                         {
                             image: { url: topTen[i] },
-                            caption: `🖼️ *(${i + 1}/${topTen.length})* - ${text}`
+                            caption: '🖼️ *(' + (i + 1) + '/' + topTen.length + ')* - ' + text
                         },
                         { quoted: m }
                     );
@@ -57,13 +57,11 @@ module.exports = {
             }
 
         } catch (error) {
-            console.error('خطأ pin:', error.message);
             await sock.sendMessage(
                 remoteJid,
-                { text: `❌ *تعذر جلب الصور حالياً (${error.message}).*` },
+                { text: '❌ *تعذر جلب الصور حالياً (' + error.message + ').*' },
                 { quoted: m }
             );
         }
     }
 };
-                            
