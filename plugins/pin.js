@@ -1,14 +1,15 @@
+const axios = require('axios');
+
 module.exports = {
     name: 'pin',
     aliases: ['pinterest', 'بينتريست', 'صور'],
     async execute(sock, m, args, remoteJid) {
         try {
             const text = args.join(' ').trim();
-
             if (!text) {
                 return await sock.sendMessage(
                     remoteJid,
-                    { text: '⚠️ *يرجى كتابة كلمة البحث بعد الأمر.*\nمثال: `.pin انمي`' },
+                    { text: '⚠️ *اكتب كلمة البحث بعد الأمر.*\nمثال: `.pin gabimaru`' },
                     { quoted: m }
                 );
             }
@@ -19,36 +20,39 @@ module.exports = {
                 { quoted: m }
             );
 
-            // جلب الصور عبر API مجاني بدون مكتبات خارجية
-            const res = await fetch(`https://siputzx.my.id{encodeURIComponent(text)}`);
-            const json = await res.json();
-            const results = json.data || [];
+            // البحث عبر واجهة JSON مفتوحة لا تحظر الاستضافات
+            const response = await axios.get(`https://reddit.com{encodeURIComponent(text)}&limit=25`, {
+                headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+            });
 
-            if (!results || results.length === 0) {
+            const posts = response.data?.data?.children || [];
+            const imageUrls = posts
+                .map(p => p.data?.url_overridden_by_dest || p.data?.url)
+                .filter(url => url && /\.(jpg|jpeg|png)$/i.test(url));
+
+            if (imageUrls.length === 0) {
                 return await sock.sendMessage(
                     remoteJid,
-                    { text: '❌ *لم أجد صوراً مطابقة لبحثك، جرب كلمة أخرى.*' },
+                    { text: '❌ *لم أجد صوراً مطابقة لبحثك، جرب كلمة بالإنجليزية.*' },
                     { quoted: m }
                 );
             }
 
-            const topTen = results.slice(0, 10);
+            const topTen = imageUrls.slice(0, 10);
 
             for (let i = 0; i < topTen.length; i++) {
-                const imgUrl = topTen[i].images_url || topTen[i].image || topTen[i];
-
-                if (typeof imgUrl === 'string' && imgUrl.startsWith('http')) {
+                try {
                     await sock.sendMessage(
                         remoteJid,
                         {
-                            image: { url: imgUrl },
+                            image: { url: topTen[i] },
                             caption: `🖼️ *(${i + 1}/${topTen.length})* - ${text}`
                         },
                         { quoted: m }
                     );
-
-                    // فاصل زمني ثانيتين لحماية الرقم من الحظر
-                    await new Promise(resolve => setTimeout(resolve, 2000));
+                    await new Promise(resolve => setTimeout(resolve, 1500));
+                } catch {
+                    continue;
                 }
             }
 
@@ -56,9 +60,10 @@ module.exports = {
             console.error('خطأ pin:', error.message);
             await sock.sendMessage(
                 remoteJid,
-                { text: '❌ *حدث خطأ أثناء جلب الصور من Pinterest.*' },
+                { text: `❌ *تعذر جلب الصور حالياً (${error.message}).*` },
                 { quoted: m }
             );
         }
     }
 };
+                            
