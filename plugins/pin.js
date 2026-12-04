@@ -1,44 +1,35 @@
-const { pinterest } = require('btch-downloader');
+module.exports = {
+    command: ['pin', 'pinterest'],
+    category: 'download',
+    description: 'جلب 10 صور من بينتريست',
+    run: async (sock, m, { text }) => {
+        if (!text) return m.reply('⚠️ اكتب اسم البحث بعد الأمر.\nمثال: .pin انمي');
 
-async function handlePinCommand(sock, chatId, query) {
-    if (!query) {
-        await sock.sendMessage(chatId, { 
-            text: '⚠️ اكتب اسم الشيء الذي تريد صوراً له بعد الأمر.\nمثال: `.pin خلفيات طبيعة`' 
-        });
-        return;
-    }
+        try {
+            await m.reply(`🔍 جاري جلب 10 صور لـ "${text}"...`);
 
-    try {
-        await sock.sendMessage(chatId, { text: `🔍 جاري جلب 10 صور لـ "${query}" من Pinterest...` });
+            // جلب الصور عبر API مجاني بدون مكتبات خارجية
+            const res = await fetch(`https://siputzx.my.id{encodeURIComponent(text)}`);
+            const json = await res.json();
+            const results = json.data || [];
 
-        const results = await pinterest(query);
-        const images = Array.isArray(results) ? results : (results?.result || []);
+            if (!results.length) return m.reply('❌ لم أجد صوراً مطابقة.');
 
-        if (!images || images.length === 0) {
-            await sock.sendMessage(chatId, { text: '❌ لم أجد صوراً مطابقة لبحثك، جرب كلمة أخرى.' });
-            return;
-        }
+            const topTen = results.slice(0, 10);
 
-        const topTen = images.slice(0, 10);
+            for (let i = 0; i < topTen.length; i++) {
+                const imgUrl = topTen[i].images_url || topTen[i].image || topTen[i];
+                if (typeof imgUrl === 'string' && imgUrl.startsWith('http')) {
+                    await sock.sendMessage(m.chat, {
+                        image: { url: imgUrl },
+                        caption: `🖼️ (${i + 1}/${topTen.length}) - ${text}`
+                    }, { quoted: m });
 
-        for (let i = 0; i < topTen.length; i++) {
-            const imageUrl = typeof topTen[i] === 'string' ? topTen[i] : (topTen[i].url || topTen[i].image);
-            
-            if (imageUrl) {
-                await sock.sendMessage(chatId, {
-                    image: { url: imageUrl },
-                    caption: `🖼️ صورة (${i + 1}/${topTen.length}) - ${query}`
-                });
-
-                // فاصل ثانيتين بين كل صورة لحماية الرقم من الحظر
-                await new Promise(resolve => setTimeout(resolve, 2000));
+                    await new Promise(r => setTimeout(r, 2000));
+                }
             }
+        } catch (e) {
+            m.reply('⚠️ حدث خطأ أثناء جلب الصور.');
         }
-
-    } catch (error) {
-        console.error('Pinterest Error:', error);
-        await sock.sendMessage(chatId, { text: '⚠️ حدث خطأ أثناء جلب الصور من Pinterest.' });
     }
-}
-
-module.exports = { handlePinCommand };
+};
