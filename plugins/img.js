@@ -16,11 +16,12 @@ module.exports = {
 
             await sock.sendMessage(
                 remoteJid,
-                { text: `🔍 *جاري البحث عن صورة: ${text}...*` },
+                { text: '🔍 *جاري البحث عن صورة: ' + text + '...*' },
                 { quoted: m }
             );
 
-            const response = await axios.get(`https://reddit.com{encodeURIComponent(text)}&limit=15`, {
+            const apiUrl = 'https://reddit.com' + encodeURIComponent(text) + '&limit=20';
+            const response = await axios.get(apiUrl, {
                 headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
             });
 
@@ -41,7 +42,7 @@ module.exports = {
                 remoteJid,
                 {
                     image: { url: imageUrls[0] },
-                    caption: `🖼️ *نتيجة البحث عن:* ${text}`
+                    caption: '🖼️ *نتيجة البحث عن:* ' + text
                 },
                 { quoted: m }
             );
@@ -49,9 +50,10 @@ module.exports = {
         } catch (error) {
             await sock.sendMessage(
                 remoteJid,
-                { text: `❌ *تعذر جلب الصورة حالياً (${error.message}).*` },
+                { text: '❌ *تعذر جلب الصورة حالياً (' + error.message + ').*' },
                 { quoted: m }
             );
         }
     }
 };
+                            
