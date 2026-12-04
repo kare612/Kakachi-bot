@@ -1,3 +1,5 @@
+const axios = require('axios');
+
 module.exports = {
     name: 'img',
     aliases: ['image', 'صورة'],
@@ -7,7 +9,7 @@ module.exports = {
             if (!text) {
                 return await sock.sendMessage(
                     remoteJid,
-                    { text: '⚠️ *يرجى كتابة اسم الصورة بعد الأمر.*\nمثال: `.img Naruto`' },
+                    { text: '⚠️ *اكتب اسم الصورة بعد الأمر.*\nمثال: `.img Naruto`' },
                     { quoted: m }
                 );
             }
@@ -18,20 +20,16 @@ module.exports = {
                 { quoted: m }
             );
 
-            const url = `https://bing.com{encodeURIComponent(text)}&first=0&count=10&adlt=off`;
-            const res = await fetch(url, {
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-                }
+            const response = await axios.get(`https://reddit.com{encodeURIComponent(text)}&limit=15`, {
+                headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
             });
 
-            if (!res.ok) throw new Error('فشل الاتصال');
+            const posts = response.data?.data?.children || [];
+            const imageUrls = posts
+                .map(p => p.data?.url_overridden_by_dest || p.data?.url)
+                .filter(url => url && /\.(jpg|jpeg|png)$/i.test(url));
 
-            const html = await res.text();
-            const matches = [...html.matchAll(/murl&quot;:&quot;(https?:\/\/[^&]+\.(?:jpg|jpeg|png|webp))&quot;/gi)];
-            const uniqueUrls = [...new Set(matches.map(match => match[1]))];
-
-            if (!uniqueUrls.length) {
+            if (imageUrls.length === 0) {
                 return await sock.sendMessage(
                     remoteJid,
                     { text: '❌ *لم أجد صورة مطابقة لبحثك.*' },
@@ -42,7 +40,7 @@ module.exports = {
             await sock.sendMessage(
                 remoteJid,
                 {
-                    image: { url: uniqueUrls[0] },
+                    image: { url: imageUrls[0] },
                     caption: `🖼️ *نتيجة البحث عن:* ${text}`
                 },
                 { quoted: m }
@@ -57,4 +55,3 @@ module.exports = {
         }
     }
 };
-                    
