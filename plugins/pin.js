@@ -20,9 +20,16 @@ module.exports = {
                 { quoted: m }
             );
 
-            const apiUrl = 'https://reddit.com' + encodeURIComponent(text) + '&limit=30';
-            const response = await axios.get(apiUrl, {
-                headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+            // استخدام params يمنع اختفاء مسار البحث نهائياً
+            const response = await axios.get('https://reddit.com', {
+                params: {
+                    q: text,
+                    limit: 30,
+                    include_over_18: 'off'
+                },
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                }
             });
 
             const posts = response.data?.data?.children || [];
@@ -33,7 +40,7 @@ module.exports = {
             if (imageUrls.length === 0) {
                 return await sock.sendMessage(
                     remoteJid,
-                    { text: '❌ *لم أجد صوراً مطابقة لبحثك، جرب كلمة أخرى.*' },
+                    { text: '❌ *لم أجد صوراً مطابقة لبحثك، جرب كلمة أخرى بالإنجليزية.*' },
                     { quoted: m }
                 );
             }
@@ -65,3 +72,4 @@ module.exports = {
         }
     }
 };
+                    
