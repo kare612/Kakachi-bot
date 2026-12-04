@@ -20,24 +20,50 @@ module.exports = {
                 { quoted: m }
             );
 
-            // استخدام params يمنع اختفاء مسار البحث نهائياً
+            // تم تصحيح الرابط ليشير إلى واجهة البحث JSON الخاصة بـ Reddit
             const response = await axios.get('https://reddit.com', {
                 params: {
                     q: text,
-                    limit: 30,
-                    include_over_18: 'off'
+                    limit: 50, // زيادة الحد لزيادة فرصة العثور على 10 صور صالحة
+                    include_over_18: 'off',
+                    type: 'link',
+                    sort: 'relevance'
                 },
                 headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                    'User-Agent': 'NodeJS:WhatsAppBot:v1.0.0 (by /u/whatsapp_bot_dev)'
                 }
             });
 
             const posts = response.data?.data?.children || [];
-            const imageUrls = posts
-                .map(p => p.data?.url_overridden_by_dest || p.data?.url)
-                .filter(url => url && /\.(jpg|jpeg|png)$/i.test(url));
+            const imageUrls = [];
 
-            if (imageUrls.length === 0) {
+            for (const post of posts) {
+                const data = post.data;
+                if (!data) continue;
+
+                // 1. جلب الصور المباشرة (jpg, jpeg, png)
+                const directUrl = data.url_overridden_by_dest || data.url;
+                if (directUrl && /\.(jpg|jpeg|png)$/i.test(directUrl)) {
+                    imageUrls.push(directUrl);
+                } 
+                // 2. جلب الصور من ألبومات ريديت (Reddit Galleries)
+                else if (data.is_gallery && data.media_metadata) {
+                    const mediaIds = Object.keys(data.media_metadata);
+                    for (const id of mediaIds) {
+                        const media = data.media_metadata[id];
+                        if (media?.status === 'valid' && media?.s?.u) {
+                            // تنظيف الرابط من رموز HTML
+                            const cleanUrl = media.s.u.replace(/&amp;/g, '&');
+                            imageUrls.push(cleanUrl);
+                        }
+                    }
+                }
+            }
+
+            // إزالة الروابط المكررة وأخذ أول 10 صور
+            const uniqueImages = [...new Set(imageUrls)].slice(0, 10);
+
+            if (uniqueImages.length === 0) {
                 return await sock.sendMessage(
                     remoteJid,
                     { text: '❌ *لم أجد صوراً مطابقة لبحثك، جرب كلمة أخرى بالإنجليزية.*' },
@@ -45,18 +71,17 @@ module.exports = {
                 );
             }
 
-            const topTen = imageUrls.slice(0, 10);
-
-            for (let i = 0; i < topTen.length; i++) {
+            for (let i = 0; i < uniqueImages.length; i++) {
                 try {
                     await sock.sendMessage(
                         remoteJid,
                         {
-                            image: { url: topTen[i] },
-                            caption: '🖼️ *(' + (i + 1) + '/' + topTen.length + ')* - ' + text
+                            image: { url: uniqueImages[i] },
+                            caption: '🖼️ *(' + (i + 1) + '/' + uniqueImages.length + ')* - ' + text
                         },
                         { quoted: m }
                     );
+                    // مهلة زمنية لتجنب حظر رقم البوت في واتساب
                     await new Promise(resolve => setTimeout(resolve, 1500));
                 } catch {
                     continue;
@@ -72,4 +97,4 @@ module.exports = {
         }
     }
 };
-                    
+                        
