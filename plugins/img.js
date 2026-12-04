@@ -20,9 +20,15 @@ module.exports = {
                 { quoted: m }
             );
 
-            const apiUrl = 'https://reddit.com' + encodeURIComponent(text) + '&limit=20';
-            const response = await axios.get(apiUrl, {
-                headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+            const response = await axios.get('https://reddit.com', {
+                params: {
+                    q: text,
+                    limit: 20,
+                    include_over_18: 'off'
+                },
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                }
             });
 
             const posts = response.data?.data?.children || [];
@@ -56,4 +62,4 @@ module.exports = {
         }
     }
 };
-                            
+        
