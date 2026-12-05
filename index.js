@@ -2,8 +2,8 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, delay, f
 const pino = require('pino')
 const fs = require('fs')
 const path = require('path')
+const readline = require('readline') // مكتبة لقراءة الإدخال من الكونسول
 
-const phoneNumber = "212784776925"
 const OWNER_IDS = ['212715469251', '68531186057376']
 
 const commands = new Map()
@@ -19,6 +19,10 @@ global.botMode = global.botMode || 'public'
 global.botPrefix = global.botPrefix || '.'
 
 let pairingCodeRequested = false
+
+// دالة لطرح سؤال في الكونسول وانتظار الإجابة
+const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+const question = (text) => new Promise((resolve) => rl.question(text, resolve))
 
 function loadCommands() {
     commands.clear()
@@ -68,22 +72,33 @@ async function startKakashiBot() {
 
     sock.ev.on('creds.update', saveCreds)
 
+    // طلب الرقم من المستخدم في حال لم يكن هناك جلسة مسجلة
     if (!sock.authState.creds.registered && !pairingCodeRequested) {
         pairingCodeRequested = true
         setTimeout(async () => {
             try {
-                const cleanNumber = phoneNumber.replace(/[^0-9]/g, '')
+                const inputNumber = await question('\n📱 أدخل رقم الهاتف مع رمز الدولة (مثال: 212600000000): ')
+                const cleanNumber = inputNumber.replace(/[^0-9]/g, '')
+
+                if (!cleanNumber) {
+                    console.log('❌ رقم غير صالح! أعد تشغيل البوت وأدخل رقماً صحيحاً.')
+                    process.exit(1)
+                }
+
                 let code = await sock.requestPairingCode(cleanNumber)
                 code = code?.match(/.{1,4}/g)?.join('-') || code
 
                 console.log('\n======================================')
-                console.log(`🔥 كود ربط بوت كاكاشي الخاص بك هو: [ ${code} ]`)
+                console.log(`🔥 كود ربط بوت كاكاشي للرقم [${cleanNumber}] هو: [ ${code} ]`)
                 console.log('======================================\n')
+                rl.close() // إغلاق واجهة الإدخال بعد الحصول على الكود
             } catch (error) {
                 pairingCodeRequested = false
                 console.error('\n❌ تعذر طلب الكود حالياً:', error.message)
             }
-        }, 5000)
+        }, 3000)
+    } else {
+        rl.close() // إغلاقها مباشرة إذا كان البوت مسجلاً مسبقاً
     }
 
     sock.ev.on('connection.update', async (update) => {
@@ -102,11 +117,11 @@ async function startKakashiBot() {
                 startKakashiBot()
             } else {
                 pairingCodeRequested = false
-                console.log('⚠️ تم تسجيل الخروج! احذف مجلد session وأعد التشغيل.')
+                console.log('⚠️ تم تسجيل الخروج! احذف مجلد session وأعد التشغيل لربط رقم جديد.')
             }
         } else if (connection === 'open') {
             pairingCodeRequested = false
-            console.log('✅ بنجاح! بوت كاكاشي متصل برقمك وشغال الآن.')
+            console.log('✅ بنجاح! بوت كاكاشي متصل بالرقم وشغال الآن.')
         }
     })
 
@@ -146,9 +161,8 @@ async function startKakashiBot() {
     })
 }
 
-// منع توقف البوت في الاستضافة بسبب الأخطاء غير المتوقعة
 process.on('uncaughtException', (err) => console.error('خطأ غير متوقع:', err))
 process.on('unhandledRejection', (err) => console.error('رفض غير معالج:', err))
 
 startKakashiBot()
-                                                    
+                          
