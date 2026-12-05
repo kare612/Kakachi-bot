@@ -5,3 +5,5 @@ deep-translator
 Pillow
 gTTS
 wikipedia
+qrcode
+filetype
