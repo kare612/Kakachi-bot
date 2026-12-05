@@ -1,8 +1,12 @@
+import json
 import config
+from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
+    Message,
+    InteractiveMessage,
+    ContextInfo
+)
 
 COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
-
-# الرابط المباشر الصحيح للصورة
 MENU_IMAGE_URL = "https://i.ibb.co/1GYFXwFf/IMG-20261203-WA0016.jpg"
 
 def execute(client, message, args):
@@ -14,9 +18,7 @@ def execute(client, message, args):
 *╚══════════════════════════╝*
 
 *┏━━━『 👑 قسم المطور 』━━━┓*
-*┃ ◈ {p}مطور*
-*┃ ◈ {p}بنج*
-*┃ ◈ {p}السيرفر*
+*┃ ◈ {p}مطور | {p}بنج | {p}السيرفر*
 *┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
 *┏━━━『 🧠 الذكاء والبحث 』━━━┓*
@@ -27,67 +29,87 @@ def execute(client, message, args):
 *┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
 *┏━━━『 📥 التحميلات والصور 』━━━┓*
-*┃ ◈ {p}فيديو [رابط]*
-*┃ ◈ {p}تيكتوك [رابط]*
-*┃ ◈ {p}يوتيوب [رابط]*
-*┃ ◈ {p}انستا [رابط]*
-*┃ ◈ {p}فيسبوك [رابط]*
-*┃ ◈ {p}صوت [اسم الأغنية]*
-*┃ ◈ {p}صورة [وصف]*
+*┃ ◈ {p}فيديو | {p}تيكتوك | {p}يوتيوب*
+*┃ ◈ {p}انستا | {p}فيسبوك | {p}صوت | {p}صورة*
 *┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
 *┏━━━『 🎨 الملصقات والوسائط 』━━━┓*
-*┃ ◈ {p}ملصق (بالرد على صورة/فيديو)*
-*┃ ◈ {p}لصورة (بالرد على ملصق)*
-*┃ ◈ {p}دائري (بالرد على فيديو)*
-*┃ ◈ {p}لصوت (بالرد على فيديو)*
-*┃ ◈ {p}بصمة (بالرد على فيديو)*
+*┃ ◈ {p}ملصق | {p}لصورة | {p}دائري*
+*┃ ◈ {p}لصوت | {p}بصمة*
 *┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
 *┏━━━『 🛠️ الأدوات والخدمات 』━━━┓*
-*┃ ◈ {p}ترجمة [نص]*
-*┃ ◈ {p}زخرفة [اسمك]*
-*┃ ◈ {p}باركود [رابط أو نص]*
-*┃ ◈ {p}اختصار [رابط]*
-*┃ ◈ {p}طقس [المدينة]*
-*┃ ◈ {p}صرف [مبلغ] [من] [إلى]*
-*┃ ◈ {p}بروفايل [@منشن]*
-*┃ ◈ {p}حساب [عملية]*
+*┃ ◈ {p}ترجمة | {p}زخرفة | {p}باركود*
+*┃ ◈ {p}اختصار | {p}طقس | {p}صرف*
+*┃ ◈ {p}بروفايل | {p}حساب*
 *┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
 *┏━━━『 🕌 الإسلاميات 』━━━┓*
-*┃ ◈ {p}قران*
-*┃ ◈ {p}اذكارا*
-*┃ ◈ {p}دعاء*
+*┃ ◈ {p}قران | {p}اذكارا | {p}دعاء*
 *┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
 *┏━━━『 🛡️ إدارة المجموعات 』━━━┓*
-*┃ ◈ {p}تفعيل [مضاد_الروابط / الترحيب]*
-*┃ ◈ {p}تعطيل [مضاد_الروابط / الترحيب]*
-*┃ ◈ {p}الحالة*
-*┃ ◈ {p}قفل / {p}فتح*
-*┃ ◈ {p}طرد [@منشن]*
-*┃ ◈ {p}ترقية / {p}تخفيض [@منشن]*
-*┃ ◈ {p}الكل [رسالة]*
-*┃ ◈ {p}رابط / {p}تغيير_الرابط*
-*┃ ◈ {p}تغيير_الاسم [اسم]*
-*┃ ◈ {p}تغيير_الوصف [وصف]*
+*┃ ◈ {p}تفعيل | {p}تعطيل | {p}الحالة*
+*┃ ◈ {p}قفل | {p}فتح | {p}طرد*
+*┃ ◈ {p}ترقية | {p}تخفيض | {p}الكل*
+*┃ ◈ {p}رابط | {p}تغيير_الرابط*
 *┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
 *┏━━━『 🎮 الألعاب والترفيه 』━━━┓*
-*┃ ◈ {p}كت / {p}صراحة / {p}تحدي*
-*┃ ◈ {p}سؤال / {p}لغز / {p}حظ*
-*┃ ◈ {p}نسبة_الحب*
-*┗━━━━━━━━━━━━━━━━━━━━━━━┛*
+*┃ ◈ {p}كت | {p}صراحة | {p}تحدي*
+*┃ ◈ {p}سؤال | {p}لغز | {p}حظ | {p}نسبة_الحب*
+*┗━━━━━━━━━━━━━━━━━━━━━━━┛*"""
 
-*⚡ 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡*"""
+    # عند الضغط على زر المطور
+    if args and args[0] == "btn_owner":
+        client.send_message(chat_jid, f"*👑 مطور البوت:* @{config.OWNER_NUMBER}\n*⚡ اسم البوت:* {config.BOT_NAME}")
+        return
+
+    # عند الضغط على زر الأوامر الكاملة
+    if args and args[0] == "btn_all_cmds":
+        try:
+            client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
+        except Exception:
+            client.send_message(chat_jid, full_menu)
+        return
+
+    # الرسالة الترحيبية الأولى بالأزرار التفاعلية
+    welcome_caption = (
+        f"*👋 أهلاً بك في {config.BOT_NAME}*\n\n"
+        f"*اختر من الأزرار بالأسفل لعرض قائمة الأوامر أو معلومات المطور:* 👇"
+    )
 
     try:
-        client.send_image(
-            chat_jid,
-            MENU_IMAGE_URL,
-            caption=full_menu
+        # تجهيز الأزرار التفاعلية (NativeFlow)
+        buttons = [
+            {
+                "name": "quick_reply",
+                "buttonParamsJson": json.dumps({
+                    "display_text": "📜 قائمة الأوامر",
+                    "id": "btn_all_cmds"
+                })
+            },
+            {
+                "name": "quick_reply",
+                "buttonParamsJson": json.dumps({
+                    "display_text": "👑 المطور",
+                    "id": "btn_owner"
+                })
+            }
+        ]
+
+        interactive_msg = InteractiveMessage(
+            body=InteractiveMessage.Body(text=welcome_caption),
+            footer=InteractiveMessage.Footer(text="⚡ 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡"),
+            nativeFlowMessage=InteractiveMessage.NativeFlowMessage(
+                buttons=buttons
+            )
         )
+        client.send_message(chat_jid, Message(interactiveMessage=interactive_msg))
     except Exception:
-        client.send_message(chat_jid, full_menu)
-        
+        # في حال حظر واتساب للأزرار على الحساب، يرسل الصورة والقائمة مباشرة
+        try:
+            client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
+        except Exception:
+            client.send_message(chat_jid, full_menu)
+            
