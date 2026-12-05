@@ -2,6 +2,9 @@ import config
 
 COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
 
+# الرابط المباشر الصحيح للصورة
+MENU_IMAGE_URL = "https://i.ibb.co/1GYFXwFf/IMG-20261203-WA0016.jpg"
+
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     p = config.PREFIX
@@ -79,9 +82,12 @@ def execute(client, message, args):
 
 *⚡ 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡*"""
 
-    client.send_image(
-        chat_jid,
-        config.MENU_IMAGE,
-        caption=full_menu
-    )
-    
+    try:
+        client.send_image(
+            chat_jid,
+            MENU_IMAGE_URL,
+            caption=full_menu
+        )
+    except Exception:
+        client.send_message(chat_jid, full_menu)
+        
