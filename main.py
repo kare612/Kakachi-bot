@@ -1,198 +1,141 @@
-import sys
-import types
-import filetype
-
-# تجاوز نقص مكتبة libmagic في الاستضافة تلقائياً
-dummy_magic = types.ModuleType("magic")
-def from_buffer(buf, mime=False):
-    kind = filetype.guess(buf)
-    if kind:
-        return kind.mime if mime else kind.extension
-    return "application/octet-stream" if mime else "data"
-
-def from_file(filename, mime=False):
-    kind = filetype.guess(filename)
-    if kind:
-        return kind.mime if mime else kind.extension
-    return "application/octet-stream" if mime else "data"
-
-dummy_magic.from_buffer = from_buffer
-dummy_magic.from_file = from_file
-sys.modules["magic"] = dummy_magic
-
-import os
 import json
-import time
-import threading
-import importlib.util
-from neonize.client import NewClient
-from neonize.events import MessageEv, ConnectedEv, PairStatusEv, GroupInfoEv
+import urllib.request
 import config
+from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
+    Message,
+    InteractiveMessage,
+    FutureProofMessage
+)
 
-client = NewClient(config.SESSION_NAME)
-commands = {}
+COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
+MENU_IMAGE_URL = "https://i.ibb.co/1GYFXwFf/IMG-20261203-WA0016.jpg"
 
-# إلغاء طباعة مربع QR نهائياً في وحدة التحكم
-@client.qr
-def on_qr(_: NewClient, __: bytes):
-    pass
+def execute(client, message, args):
+    chat_jid = message.Info.MessageSource.Chat
+    p = config.PREFIX
 
-def load_plugins():
-    commands.clear()
-    plugins_dir = "plugins"
-    if not os.path.exists(plugins_dir):
-        os.makedirs(plugins_dir)
+    full_menu = f"""*╔══════════════════════════╗*
+*║   ⚡ 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡   ║*
+*╚══════════════════════════╝*
 
-    for filename in os.listdir(plugins_dir):
-        if filename.endswith(".py") and not filename.startswith("__") and filename != "config.py":
-            filepath = os.path.join(plugins_dir, filename)
-            try:
-                spec = importlib.util.spec_from_file_location(filename[:-3], filepath)
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
+*┏━━━『 👑 قسم المطور 』━━━┓*
+*┃ ◈ {p}مطور | {p}بنج | {p}السيرفر*
+*┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
-                if hasattr(module, "COMMANDS") and hasattr(module, "execute"):
-                    for cmd in module.COMMANDS:
-                        commands[cmd.lower()] = module.execute
-            except Exception as e:
-                print(f"⚠️ خطأ في تحميل {filename}: {e}", flush=True)
+*┏━━━『 🧠 الذكاء والبحث 』━━━┓*
+*┃ ◈ {p}ذكاء [سؤالك]*
+*┃ ◈ {p}بحث [كلمة]*
+*┃ ◈ {p}استخراج_نص (بالرد على صورة)*
+*┃ ◈ {p}نطق [نص]*
+*┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
-    print(f"📊 تم تحميل {len(commands)} أمر بنجاح.", flush=True)
+*┏━━━『 📥 التحميلات والصور 』━━━┓*
+*┃ ◈ {p}فيديو | {p}تيكتوك | {p}يوتيوب*
+*┃ ◈ {p}انستا | {p}فيسبوك | {p}صوت | {p}صورة*
+*┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
-def get_group_settings(group_id):
-    if os.path.exists("group_settings.json"):
-        with open("group_settings.json", "r", encoding="utf-8") as f:
-            return json.load(f).get(str(group_id), {})
-    return {}
+*┏━━━『 🎨 الملصقات والوسائط 』━━━┓*
+*┃ ◈ {p}ملصق | {p}لصورة | {p}دائري*
+*┃ ◈ {p}لصوت | {p}بصمة*
+*┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
-@client.event(ConnectedEv)
-def on_connected(_: NewClient, __: ConnectedEv):
-    print(f"\n✅ {config.BOT_NAME} متصل وشغال الآن على الاستضافة!", flush=True)
+*┏━━━『 🛠️ الأدوات والخدمات 』━━━┓*
+*┃ ◈ {p}ترجمة | {p}زخرفة | {p}باركود*
+*┃ ◈ {p}اختصار | {p}طقس | {p}صرف*
+*┃ ◈ {p}بروفايل | {p}حساب*
+*┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
-@client.event(PairStatusEv)
-def on_pair_status(_: NewClient, message: PairStatusEv):
-    print(f"🔗 تم ربط الرقم {message.ID.User} بنجاح!", flush=True)
+*┏━━━『 🕌 الإسلاميات 』━━━┓*
+*┃ ◈ {p}قران | {p}اذكارا | {p}دعاء*
+*┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
-@client.event(GroupInfoEv)
-def on_group_update(client: NewClient, event: GroupInfoEv):
-    if event.Join:
-        group_id = str(event.JID.User)
-        settings = get_group_settings(group_id)
-        if settings.get("الترحيب", True):
-            for user in event.Join:
-                welcome_msg = (
-                    f"*╔══════════════════════╗*\n"
-                    f"*║   👋 أهلاً وسهلاً بك!   ║*\n"
-                    f"*╚══════════════════════╝*\n\n"
-                    f"*🌟 نورت المجموعة يا @{user.User}*\n"
-                    f"*⚡ نتمنى لك وقتاً ممتعاً معنا في {config.BOT_NAME}*"
-                )
-                client.send_message(event.JID, welcome_msg)
+*┏━━━『 🛡️ إدارة المجموعات 』━━━┓*
+*┃ ◈ {p}تفعيل | {p}تعطيل | {p}الحالة*
+*┃ ◈ {p}قفل | {p}فتح | {p}طرد*
+*┃ ◈ {p}ترقية | {p}تخفيض | {p}الكل*
+*┃ ◈ {p}رابط | {p}تغيير_الرابط*
+*┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
-@client.event(MessageEv)
-def on_message(client: NewClient, message: MessageEv):
-    if message.Info.MessageSource.IsFromMe:
+*┏━━━『 🎮 الألعاب والترفيه 』━━━┓*
+*┃ ◈ {p}كت | {p}صراحة | {p}تحدي*
+*┃ ◈ {p}سؤال | {p}لغز | {p}حظ | {p}نسبة_الحب*
+*┗━━━━━━━━━━━━━━━━━━━━━━━┛*"""
+
+    # 1. عند الضغط على زر (مطور 🌺)
+    if args and args[0] == "btn_owner":
+        owner_msg = (
+            f"*╔══════════════════════╗*\n"
+            f"*║   🌺 مطور البوت 🌺   ║*\n"
+            f"*╚══════════════════════╝*\n\n"
+            f"*👤 المطور:* @{config.OWNER_NUMBER}\n"
+            f"*⚡ البوت:* {config.BOT_NAME}"
+        )
+        client.send_message(chat_jid, owner_msg)
         return
 
-    btn_id = ""
-    try:
-        if message.Message.HasField("interactiveResponseMessage"):
-            native_res = message.Message.interactiveResponseMessage.nativeFlowResponseMessage
-            if native_res and native_res.paramsJson:
-                data = json.loads(native_res.paramsJson)
-                btn_id = data.get("id", "")
-    except Exception:
-        pass
-
-    msg_text = btn_id
-    if not msg_text:
-        if message.Message.conversation:
-            msg_text = message.Message.conversation
-        elif message.Message.HasField("extendedTextMessage"):
-            msg_text = message.Message.extendedTextMessage.text
-        elif message.Message.HasField("buttonsResponseMessage"):
-            msg_text = getattr(message.Message.buttonsResponseMessage, "selectedButtonID", "") or getattr(message.Message.buttonsResponseMessage, "selectedButtonId", "")
-        elif message.Message.HasField("imageMessage"):
-            msg_text = message.Message.imageMessage.caption
-        elif message.Message.HasField("videoMessage"):
-            msg_text = message.Message.videoMessage.caption
-
-    msg_text = (msg_text or "").strip()
-    if not msg_text:
-        return
-
-    if message.Info.MessageSource.IsGroup:
-        group_id = str(message.Info.MessageSource.Chat.User)
-        sender_id = message.Info.MessageSource.Sender.User
-        settings = get_group_settings(group_id)
-
-        if not settings.get("البوت", True):
-            if not (sender_id == config.OWNER_NUMBER and msg_text.startswith(f"{config.PREFIX}تفعيل")):
-                return
-
-        if settings.get("مضاد_الروابط", False) and sender_id != config.OWNER_NUMBER:
-            if any(link in msg_text.lower() for link in ["http://", "https://", "https://whatsapp.com"]):
-                try:
-                    client.revoke_message(message.Info.MessageSource.Chat, message.Info.MessageSource.Sender, message.Info.ID)
-                    client.send_message(message.Info.MessageSource.Chat, "*⚠️ ممنوع إرسال الروابط في هذه المجموعة!*")
-                except Exception:
-                    pass
-                return
-
-    if msg_text in ["btn_owner", "btn_menu", "btn_all_cmds"]:
-        if "menu" in commands:
-            commands["menu"](client, message, [msg_text])
-        return
-
-    if not msg_text.startswith(config.PREFIX):
-        return
-
-    args = msg_text[len(config.PREFIX):].split()
-    command_name = args[0].lower() if args else ""
-
-    if command_name in commands:
-        chat_jid = message.Info.MessageSource.Chat
-        sender_jid = message.Info.MessageSource.Sender
-        msg_id = message.Info.ID
-
+    # 2. عند الضغط على زر (اوامر💫)
+    if args and args[0] == "btn_all_cmds":
         try:
-            client.send_reaction(chat_jid, sender_jid, msg_id, "⏳")
+            client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
         except Exception:
-            pass
+            client.send_message(chat_jid, full_menu)
+        return
 
-        try:
-            commands[command_name](client, message, args[1:])
-            try:
-                client.send_reaction(chat_jid, sender_jid, msg_id, "✅")
-            except Exception:
-                pass
-        except Exception as e:
-            print(f"❌ خطأ في الأمر {command_name}: {e}", flush=True)
-            try:
-                client.send_reaction(chat_jid, sender_jid, msg_id, "❌")
-            except Exception:
-                pass
-
-if __name__ == "__main__":
-    load_plugins()
-    bot_phone = "212710330160"
-
-    # حذف ملف الجلسة القديم لطلب كود جديد
-    if os.path.exists(config.SESSION_NAME):
-        os.remove(config.SESSION_NAME)
-
-    print("🔄 جاري الاتصال لطلب كود الـ 8 خانات (بدون QR)...", flush=True)
-    t = threading.Thread(target=client.connect, daemon=True)
-    t.start()
-
-    time.sleep(6)
+    # 3. إرسال الصورة مع الأزرار التفاعلية (اوامر💫 / مطور 🌺)
+    welcome_text = (
+        f"*⚡ مرحباً بك في {config.BOT_NAME} ⚡*\n\n"
+        f"*اضغط على أحد الأزرار بالأسفل للتنقل:* 👇"
+    )
 
     try:
-        code = client.PairPhone(bot_phone, show_push_notification=True)
-        print("\n" + "="*45, flush=True)
-        print(f"🔑 كود الربط (8 حروف وأرقام): {code}", flush=True)
-        print("="*45 + "\n", flush=True)
-    except Exception as e:
-        print(f"\n❌ خطأ في طلب الكود: {e}\n", flush=True)
+        # تحميل ورفع الصورة لوضعها في رأس رسالة الأزرار
+        req = urllib.request.Request(MENU_IMAGE_URL, headers={'User-Agent': 'Mozilla/5.0'})
+        img_bytes = urllib.request.urlopen(req).read()
+        uploaded_img = client.upload(img_bytes)
 
-    t.join()
+        buttons = [
+            InteractiveMessage.NativeFlowMessage.NativeFlowButton(
+                name="quick_reply",
+                buttonParamsJson=json.dumps({
+                    "display_text": "اوامر💫",
+                    "id": "btn_all_cmds"
+                })
+            ),
+            InteractiveMessage.NativeFlowMessage.NativeFlowButton(
+                name="quick_reply",
+                buttonParamsJson=json.dumps({
+                    "display_text": "مطور 🌺",
+                    "id": "btn_owner"
+                })
+            )
+        ]
+
+        interactive_msg = InteractiveMessage(
+            header=InteractiveMessage.Header(
+                title=config.BOT_NAME,
+                hasMediaAttachment=True,
+                imageMessage=uploaded_img
+            ),
+            body=InteractiveMessage.Body(text=welcome_text),
+            footer=InteractiveMessage.Footer(text="⚡ 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡"),
+            nativeFlowMessage=InteractiveMessage.NativeFlowMessage(
+                buttons=buttons
+            )
+        )
+
+        # تغليف الرسالة داخل viewOnceMessage لتعمل الأزرار على الحسابات غير الموثقة
+        msg_wrapper = Message(
+            viewOnceMessage=FutureProofMessage(
+                message=Message(interactiveMessage=interactive_msg)
+            )
+        )
+        client.send_message(chat_jid, msg_wrapper)
+
+    except Exception as e:
+        print(f"⚠️ تعذر إرسال الأزرار: {e}")
+        # خطة احتياطية في حال رفض سيرفر واتساب التغليف
+        try:
+            client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
+        except Exception:
+            client.send_message(chat_jid, full_menu)
+            
