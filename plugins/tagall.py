@@ -1,4 +1,7 @@
-from neonize.proto.waE2E_pb2 import Message, ExtendedTextMessage, ContextInfo
+try:
+    from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import Message, ExtendedTextMessage, ContextInfo
+except ImportError:
+    from neonize.proto.Neonize_pb2 import Message, ExtendedTextMessage, ContextInfo
 import config
 
 COMMANDS = ["الكل", "منشن_الكل", "tagall", "نداء"]
@@ -32,3 +35,4 @@ def execute(client, message, args):
     except Exception as e:
         print(f"خطأ في المنشن: {e}")
         client.send_message(chat_jid, "*⚠️ تعذر عمل منشن جماعي.*")
+        
