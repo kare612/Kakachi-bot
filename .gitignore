@@ -1,9 +1,0 @@
-# تجاهل مجلد الجلسة والاعتماديات السرية للبوت
-session_auth/
-node_modules/
-.npm/
-package-lock.json
-
-# تجاهل ملفات النظام المؤقتة
-.DS_Store
-*.log
