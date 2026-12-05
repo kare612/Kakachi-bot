@@ -22,6 +22,8 @@ sys.modules["magic"] = dummy_magic
 
 import os
 import json
+import time
+import threading
 import importlib.util
 from neonize.client import NewClient
 from neonize.events import MessageEv, ConnectedEv, PairStatusEv, GroupInfoEv
@@ -29,6 +31,11 @@ import config
 
 client = NewClient(config.SESSION_NAME)
 commands = {}
+
+# إلغاء طباعة مربع QR نهائياً في وحدة التحكم
+@client.qr
+def on_qr(_: NewClient, __: bytes):
+    pass
 
 def load_plugins():
     commands.clear()
@@ -152,7 +159,7 @@ def on_message(client: NewClient, message: MessageEv):
         sender_jid = message.Info.MessageSource.Sender
         msg_id = message.Info.ID
 
-        # 1. التفاعل بإيموجي الانتظار فور استلام أي أمر
+        # التفاعل بإيموجي الانتظار فور استلام أي أمر
         try:
             client.send_reaction(chat_jid, sender_jid, msg_id, "⏳")
         except Exception:
@@ -160,14 +167,14 @@ def on_message(client: NewClient, message: MessageEv):
 
         try:
             commands[command_name](client, message, args[1:])
-            # 2. تغيير الإيموجي إلى علامة الصح بعد نجاح الأمر
+            # تغيير الإيموجي إلى علامة الصح بعد نجاح الأمر
             try:
                 client.send_reaction(chat_jid, sender_jid, msg_id, "✅")
             except Exception:
                 pass
         except Exception as e:
             print(f"❌ خطأ في الأمر {command_name}: {e}")
-            # 3. تغيير الإيموجي إلى علامة الخطأ عند فشل الأمر
+            # تغيير الإيموجي إلى علامة الخطأ عند فشل الأمر
             try:
                 client.send_reaction(chat_jid, sender_jid, msg_id, "❌")
             except Exception:
@@ -175,4 +182,21 @@ def on_message(client: NewClient, message: MessageEv):
 
 if __name__ == "__main__":
     load_plugins()
-    client.connect()
+    bot_phone = "212710330160"
+
+    if not os.path.exists(config.SESSION_NAME):
+        t = threading.Thread(target=client.connect, daemon=True)
+        t.start()
+        print(f"\n⏳ جاري طلب كود الربط (8 خانات) للرقم {bot_phone}...")
+        time.sleep(6)
+        try:
+            code = client.PairPhone(bot_phone, show_push_notification=True)
+            print("\n" + "="*45)
+            print(f"🔑 كود الربط (8 حروف وأرقام): {code}")
+            print("="*45 + "\n")
+        except Exception as e:
+            print(f"\n❌ فشل طلب الكود: {e}\n")
+        t.join()
+    else:
+        client.connect()
+            
