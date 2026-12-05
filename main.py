@@ -55,9 +55,9 @@ def load_plugins():
                     for cmd in module.COMMANDS:
                         commands[cmd.lower()] = module.execute
             except Exception as e:
-                print(f"⚠️ خطأ في تحميل {filename}: {e}")
+                print(f"⚠️ خطأ في تحميل {filename}: {e}", flush=True)
 
-    print(f"📊 تم تحميل {len(commands)} أمر بنجاح.")
+    print(f"📊 تم تحميل {len(commands)} أمر بنجاح.", flush=True)
 
 def get_group_settings(group_id):
     if os.path.exists("group_settings.json"):
@@ -67,11 +67,11 @@ def get_group_settings(group_id):
 
 @client.event(ConnectedEv)
 def on_connected(_: NewClient, __: ConnectedEv):
-    print(f"\n✅ {config.BOT_NAME} متصل وشغال الآن على الاستضافة!")
+    print(f"\n✅ {config.BOT_NAME} متصل وشغال الآن على الاستضافة!", flush=True)
 
 @client.event(PairStatusEv)
 def on_pair_status(_: NewClient, message: PairStatusEv):
-    print(f"🔗 تم ربط الرقم {message.ID.User} بنجاح!")
+    print(f"🔗 تم ربط الرقم {message.ID.User} بنجاح!", flush=True)
 
 @client.event(GroupInfoEv)
 def on_group_update(client: NewClient, event: GroupInfoEv):
@@ -94,7 +94,6 @@ def on_message(client: NewClient, message: MessageEv):
     if message.Info.MessageSource.IsFromMe:
         return
 
-    # استخراج ضغطة الزر التفاعلي بأمان
     btn_id = ""
     try:
         if message.Message.HasField("interactiveResponseMessage"):
@@ -105,7 +104,6 @@ def on_message(client: NewClient, message: MessageEv):
     except Exception:
         pass
 
-    # استخراج النص العادي بأمان
     msg_text = btn_id
     if not msg_text:
         if message.Message.conversation:
@@ -123,7 +121,6 @@ def on_message(client: NewClient, message: MessageEv):
     if not msg_text:
         return
 
-    # فحص إعدادات المجموعة
     if message.Info.MessageSource.IsGroup:
         group_id = str(message.Info.MessageSource.Chat.User)
         sender_id = message.Info.MessageSource.Sender.User
@@ -142,7 +139,6 @@ def on_message(client: NewClient, message: MessageEv):
                     pass
                 return
 
-    # توجيه ضغطات الأزرار مباشرة إلى ملف menu
     if msg_text in ["btn_owner", "btn_menu", "btn_all_cmds"]:
         if "menu" in commands:
             commands["menu"](client, message, [msg_text])
@@ -159,7 +155,6 @@ def on_message(client: NewClient, message: MessageEv):
         sender_jid = message.Info.MessageSource.Sender
         msg_id = message.Info.ID
 
-        # التفاعل بإيموجي الانتظار فور استلام أي أمر
         try:
             client.send_reaction(chat_jid, sender_jid, msg_id, "⏳")
         except Exception:
@@ -167,14 +162,12 @@ def on_message(client: NewClient, message: MessageEv):
 
         try:
             commands[command_name](client, message, args[1:])
-            # تغيير الإيموجي إلى علامة الصح بعد نجاح الأمر
             try:
                 client.send_reaction(chat_jid, sender_jid, msg_id, "✅")
             except Exception:
                 pass
         except Exception as e:
-            print(f"❌ خطأ في الأمر {command_name}: {e}")
-            # تغيير الإيموجي إلى علامة الخطأ عند فشل الأمر
+            print(f"❌ خطأ في الأمر {command_name}: {e}", flush=True)
             try:
                 client.send_reaction(chat_jid, sender_jid, msg_id, "❌")
             except Exception:
@@ -184,19 +177,23 @@ if __name__ == "__main__":
     load_plugins()
     bot_phone = "212710330160"
 
-    if not os.path.exists(config.SESSION_NAME):
-        t = threading.Thread(target=client.connect, daemon=True)
-        t.start()
-        print(f"\n⏳ جاري طلب كود الربط (8 خانات) للرقم {bot_phone}...")
-        time.sleep(6)
-        try:
-            code = client.PairPhone(bot_phone, show_push_notification=True)
-            print("\n" + "="*45)
-            print(f"🔑 كود الربط (8 حروف وأرقام): {code}")
-            print("="*45 + "\n")
-        except Exception as e:
-            print(f"\n❌ فشل طلب الكود: {e}\n")
-        t.join()
-    else:
-        client.connect()
-            
+    # حذف ملف الجلسة القديم لطلب كود جديد
+    if os.path.exists(config.SESSION_NAME):
+        os.remove(config.SESSION_NAME)
+
+    print("🔄 جاري الاتصال لطلب كود الـ 8 خانات (بدون QR)...", flush=True)
+    t = threading.Thread(target=client.connect, daemon=True)
+    t.start()
+
+    time.sleep(6)
+
+    try:
+        code = client.PairPhone(bot_phone, show_push_notification=True)
+        print("\n" + "="*45, flush=True)
+        print(f"🔑 كود الربط (8 حروف وأرقام): {code}", flush=True)
+        print("="*45 + "\n", flush=True)
+    except Exception as e:
+        print(f"\n❌ خطأ في طلب الكود: {e}\n", flush=True)
+
+    t.join()
+                
