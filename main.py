@@ -22,8 +22,6 @@ sys.modules["magic"] = dummy_magic
 
 import os
 import json
-import time
-import threading
 import importlib.util
 from neonize.client import NewClient
 from neonize.events import MessageEv, ConnectedEv, PairStatusEv, GroupInfoEv
@@ -31,11 +29,6 @@ import config
 
 client = NewClient(config.SESSION_NAME)
 commands = {}
-
-# إلغاء طباعة مربع QR نهائياً في وحدة التحكم
-@client.qr
-def on_qr(_: NewClient, __: bytes):
-    pass
 
 def load_plugins():
     commands.clear()
@@ -94,23 +87,36 @@ def on_message(client: NewClient, message: MessageEv):
     if message.Info.MessageSource.IsFromMe:
         return
 
+    # استخراج ضغطة الزر التفاعلي بأمان
     btn_id = ""
     try:
-        native_res = message.Message.interactiveResponseMessage.nativeFlowResponseMessage
-        if native_res and native_res.paramsJson:
-            data = json.loads(native_res.paramsJson)
-            btn_id = data.get("id", "")
+        if message.Message.HasField("interactiveResponseMessage"):
+            native_res = message.Message.interactiveResponseMessage.nativeFlowResponseMessage
+            if native_res and native_res.paramsJson:
+                data = json.loads(native_res.paramsJson)
+                btn_id = data.get("id", "")
     except Exception:
         pass
 
-    msg_text = (
-        btn_id or
-        message.Message.conversation or
-        message.Message.extendedTextMessage.text or
-        message.Message.buttonsResponseMessage.selectedButtonId or
-        message.Message.imageMessage.caption or ""
-    ).strip()
+    # استخراج النص العادي بأمان دون التسبب في خطأ AttributeError
+    msg_text = btn_id
+    if not msg_text:
+        if message.Message.conversation:
+            msg_text = message.Message.conversation
+        elif message.Message.HasField("extendedTextMessage"):
+            msg_text = message.Message.extendedTextMessage.text
+        elif message.Message.HasField("buttonsResponseMessage"):
+            msg_text = getattr(message.Message.buttonsResponseMessage, "selectedButtonID", "") or getattr(message.Message.buttonsResponseMessage, "selectedButtonId", "")
+        elif message.Message.HasField("imageMessage"):
+            msg_text = message.Message.imageMessage.caption
+        elif message.Message.HasField("videoMessage"):
+            msg_text = message.Message.videoMessage.caption
 
+    msg_text = (msg_text or "").strip()
+    if not msg_text:
+        return
+
+    # فحص إعدادات المجموعة
     if message.Info.MessageSource.IsGroup:
         group_id = str(message.Info.MessageSource.Chat.User)
         sender_id = message.Info.MessageSource.Sender.User
@@ -129,6 +135,7 @@ def on_message(client: NewClient, message: MessageEv):
                     pass
                 return
 
+    # توجيه ضغطات الأزرار مباشرة إلى ملف menu
     if msg_text in ["btn_owner", "btn_menu"]:
         if "menu" in commands:
             commands["menu"](client, message, [msg_text])
@@ -148,24 +155,6 @@ def on_message(client: NewClient, message: MessageEv):
 
 if __name__ == "__main__":
     load_plugins()
-    bot_phone = "212710330160"
-    
-    # تشغيل الاتصال في الخلفية أولاً
-    t = threading.Thread(target=client.connect, daemon=True)
-    t.start()
-    
-    # انتظار 6 ثوانٍ حتى يجهز الاتصال ثم طلب كود الـ 8 خانات
-    print(f"\n⏳ جاري الاتصال بخوادم واتساب لطلب الكود للرقم {bot_phone}...")
-    time.sleep(6)
-    
-    try:
-        code = client.PairPhone(bot_phone, show_push_notification=True)
-        print("\n" + "="*45)
-        print(f"🔑 كود الربط (8 حروف وأرقام): {code}")
-        print("="*45 + "\n")
-    except Exception as e:
-        print(f"\n❌ فشل طلب الكود: {e}\n")
+    # بما أن الرقم مربوط الآن، يتصل البوت مباشرة بدون طلب كود
+    client.connect()
         
-    # إبقاء البوت يعمل في الخلفية
-    t.join()
-    
