@@ -175,7 +175,7 @@ def on_message(client: NewClient, message: MessageEv):
 
 if __name__ == "__main__":
     load_plugins()
-    bot_phone = "212710330160"
+    bot_phone = "212715469251"
 
     # حذف ملف الجلسة القديم لطلب كود جديد
     if os.path.exists(config.SESSION_NAME):
