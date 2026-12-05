@@ -1,4 +1,7 @@
 neonize
-requests
 yt-dlp
-
+requests
+deep-translator
+Pillow
+gTTS
+wikipedia
