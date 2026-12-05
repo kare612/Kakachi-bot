@@ -146,9 +146,10 @@ def on_message(client: NewClient, message: MessageEv):
 if __name__ == "__main__":
     load_plugins()
     if not os.path.exists(config.SESSION_NAME):
-        phone = input("\n📱 أدخل رقم الهاتف للربط مع رمز الدولة (مثال: 212600000000): ").strip()
-        clean_phone = "".join(filter(str.isdigit, phone))
-        client.PairPhone(clean_phone, show_push_notification=True)
+        # رقم البوت المستخرج من الصورة بصيغة دولية بدون مسافات أو علامة +
+        bot_phone = "212710330160"
+        print(f"\n📱 جاري طلب كود الربط للرقم: {bot_phone} ...")
+        client.PairPhone(bot_phone, show_push_notification=True)
     else:
         client.connect()
-        
+    
