@@ -32,6 +32,11 @@ import config
 client = NewClient(config.SESSION_NAME)
 commands = {}
 
+# إلغاء طباعة مربع QR نهائياً في وحدة التحكم
+@client.qr
+def on_qr(_: NewClient, __: bytes):
+    pass
+
 def load_plugins():
     commands.clear()
     plugins_dir = "plugins"
@@ -89,7 +94,6 @@ def on_message(client: NewClient, message: MessageEv):
     if message.Info.MessageSource.IsFromMe:
         return
 
-    # 1. استخراج ضغطة الزر التفاعلي (NativeFlow Interactive Button)
     btn_id = ""
     try:
         native_res = message.Message.interactiveResponseMessage.nativeFlowResponseMessage
@@ -99,7 +103,6 @@ def on_message(client: NewClient, message: MessageEv):
     except Exception:
         pass
 
-    # استخراج النص العادي في حال لم يكن زر
     msg_text = (
         btn_id or
         message.Message.conversation or
@@ -108,7 +111,6 @@ def on_message(client: NewClient, message: MessageEv):
         message.Message.imageMessage.caption or ""
     ).strip()
 
-    # فحص إعدادات المجموعة (التشغيل/التعطيل ومضاد الروابط)
     if message.Info.MessageSource.IsGroup:
         group_id = str(message.Info.MessageSource.Chat.User)
         sender_id = message.Info.MessageSource.Sender.User
@@ -127,7 +129,6 @@ def on_message(client: NewClient, message: MessageEv):
                     pass
                 return
 
-    # توجيه ضغطات الأزرار مباشرة إلى ملف menu
     if msg_text in ["btn_owner", "btn_menu"]:
         if "menu" in commands:
             commands["menu"](client, message, [msg_text])
@@ -145,23 +146,26 @@ def on_message(client: NewClient, message: MessageEv):
         except Exception as e:
             print(f"❌ خطأ في الأمر {command_name}: {e}")
 
-def get_pair_code():
-    bot_phone = "212710330160"
-    time.sleep(2)
-    try:
-        code = client.PairPhone(bot_phone, show_push_notification=True)
-        print("\n" + "=" * 40)
-        print(f"🔑 كود الربط (8 خانات): {code}")
-        print("=" * 40 + "\n")
-    except Exception as e:
-        print(f"❌ خطأ أثناء جلب الكود: {e}")
-
 if __name__ == "__main__":
     load_plugins()
-    if not os.path.exists(config.SESSION_NAME):
-        threading.Thread(target=get_pair_code, daemon=True).start()
+    bot_phone = "212710330160"
     
-    # منع طباعة مربع QR في وحدة التحكم
-    client.qr_callback = lambda *args, **kwargs: None
-    client.connect()
-                   
+    # تشغيل الاتصال في الخلفية أولاً
+    t = threading.Thread(target=client.connect, daemon=True)
+    t.start()
+    
+    # انتظار 6 ثوانٍ حتى يجهز الاتصال ثم طلب كود الـ 8 خانات
+    print(f"\n⏳ جاري الاتصال بخوادم واتساب لطلب الكود للرقم {bot_phone}...")
+    time.sleep(6)
+    
+    try:
+        code = client.PairPhone(bot_phone, show_push_notification=True)
+        print("\n" + "="*45)
+        print(f"🔑 كود الربط (8 حروف وأرقام): {code}")
+        print("="*45 + "\n")
+    except Exception as e:
+        print(f"\n❌ فشل طلب الكود: {e}\n")
+        
+    # إبقاء البوت يعمل في الخلفية
+    t.join()
+    
