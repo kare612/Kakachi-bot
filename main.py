@@ -22,6 +22,8 @@ sys.modules["magic"] = dummy_magic
 
 import os
 import json
+import time
+import threading
 import importlib.util
 from neonize.client import NewClient
 from neonize.events import MessageEv, ConnectedEv, PairStatusEv, GroupInfoEv
@@ -143,12 +145,21 @@ def on_message(client: NewClient, message: MessageEv):
         except Exception as e:
             print(f"❌ خطأ في الأمر {command_name}: {e}")
 
+def request_pairing_code():
+    # انتظار 3 ثوانٍ حتى يكتمل تهيئة الاتصال بخوادم واتساب
+    time.sleep(3)
+    bot_phone = "212710330160"
+    print(f"\n📱 جاري طلب كود الربط للرقم: {bot_phone} ...")
+    try:
+        code = client.PairPhone(bot_phone, show_push_notification=True)
+        print(f"\n🔑 كود الربط الخاص بك هو: {code}\n")
+    except Exception as e:
+        print(f"❌ فشل طلب كود الربط: {e}")
+
 if __name__ == "__main__":
     load_plugins()
     if not os.path.exists(config.SESSION_NAME):
-        bot_phone = "212710330160"
-        print(f"\n📱 جاري طلب كود الربط للرقم: {bot_phone} ...")
-        client.connect(pairphone=bot_phone, show_push_notification=True)
-    else:
-        client.connect()
+        # تشغيل طلب الكود في الخلفية بالتوازي مع بدء الاتصال
+        threading.Thread(target=request_pairing_code, daemon=True).start()
+    client.connect()
         
