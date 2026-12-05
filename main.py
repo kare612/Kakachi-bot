@@ -37,7 +37,7 @@ def load_plugins():
         os.makedirs(plugins_dir)
 
     for filename in os.listdir(plugins_dir):
-        if filename.endswith(".py") and not filename.startswith("__"):
+        if filename.endswith(".py") and not filename.startswith("__") and filename != "config.py":
             filepath = os.path.join(plugins_dir, filename)
             try:
                 spec = importlib.util.spec_from_file_location(filename[:-3], filepath)
@@ -98,7 +98,7 @@ def on_message(client: NewClient, message: MessageEv):
     except Exception:
         pass
 
-    # استخراج النص العادي بأمان دون التسبب في خطأ AttributeError
+    # استخراج النص العادي بأمان
     msg_text = btn_id
     if not msg_text:
         if message.Message.conversation:
@@ -136,7 +136,7 @@ def on_message(client: NewClient, message: MessageEv):
                 return
 
     # توجيه ضغطات الأزرار مباشرة إلى ملف menu
-    if msg_text in ["btn_owner", "btn_menu"]:
+    if msg_text in ["btn_owner", "btn_menu", "btn_all_cmds"]:
         if "menu" in commands:
             commands["menu"](client, message, [msg_text])
         return
@@ -148,13 +148,31 @@ def on_message(client: NewClient, message: MessageEv):
     command_name = args[0].lower() if args else ""
 
     if command_name in commands:
+        chat_jid = message.Info.MessageSource.Chat
+        sender_jid = message.Info.MessageSource.Sender
+        msg_id = message.Info.ID
+
+        # 1. التفاعل بإيموجي الانتظار فور استلام أي أمر
+        try:
+            client.send_reaction(chat_jid, sender_jid, msg_id, "⏳")
+        except Exception:
+            pass
+
         try:
             commands[command_name](client, message, args[1:])
+            # 2. تغيير الإيموجي إلى علامة الصح بعد نجاح الأمر
+            try:
+                client.send_reaction(chat_jid, sender_jid, msg_id, "✅")
+            except Exception:
+                pass
         except Exception as e:
             print(f"❌ خطأ في الأمر {command_name}: {e}")
+            # 3. تغيير الإيموجي إلى علامة الخطأ عند فشل الأمر
+            try:
+                client.send_reaction(chat_jid, sender_jid, msg_id, "❌")
+            except Exception:
+                pass
 
 if __name__ == "__main__":
     load_plugins()
-    # بما أن الرقم مربوط الآن، يتصل البوت مباشرة بدون طلب كود
     client.connect()
-        
