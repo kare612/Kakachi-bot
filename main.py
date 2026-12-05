@@ -145,21 +145,23 @@ def on_message(client: NewClient, message: MessageEv):
         except Exception as e:
             print(f"❌ خطأ في الأمر {command_name}: {e}")
 
-def request_pairing_code():
-    # انتظار 3 ثوانٍ حتى يكتمل تهيئة الاتصال بخوادم واتساب
-    time.sleep(3)
+def get_pair_code():
     bot_phone = "212710330160"
-    print(f"\n📱 جاري طلب كود الربط للرقم: {bot_phone} ...")
+    time.sleep(2)
     try:
         code = client.PairPhone(bot_phone, show_push_notification=True)
-        print(f"\n🔑 كود الربط الخاص بك هو: {code}\n")
+        print("\n" + "=" * 40)
+        print(f"🔑 كود الربط (8 خانات): {code}")
+        print("=" * 40 + "\n")
     except Exception as e:
-        print(f"❌ فشل طلب كود الربط: {e}")
+        print(f"❌ خطأ أثناء جلب الكود: {e}")
 
 if __name__ == "__main__":
     load_plugins()
     if not os.path.exists(config.SESSION_NAME):
-        # تشغيل طلب الكود في الخلفية بالتوازي مع بدء الاتصال
-        threading.Thread(target=request_pairing_code, daemon=True).start()
+        threading.Thread(target=get_pair_code, daemon=True).start()
+    
+    # منع طباعة مربع QR في وحدة التحكم
+    client.qr_callback = lambda *args, **kwargs: None
     client.connect()
-        
+                   
