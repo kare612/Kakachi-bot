@@ -120,7 +120,9 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
 
 @client.event(MessageEv)
 def on_message(client: NewClient, message: MessageEv):
-    if message.Info.MessageSource.IsFromMe:
+    # السماح للبوت بالرد على ضغطات الأزرار حتى لو كانت من نفس رقم البوت
+    is_button_click = message.Message.HasField("interactiveResponseMessage")
+    if message.Info.MessageSource.IsFromMe and not is_button_click:
         return
 
     chat_jid = message.Info.MessageSource.Chat
@@ -144,7 +146,7 @@ def on_message(client: NewClient, message: MessageEv):
         msg_text = message.Message.imageMessage.caption
     elif message.Message.HasField("videoMessage"):
         msg_text = message.Message.videoMessage.caption
-    elif message.Message.HasField("interactiveResponseMessage"):
+    elif is_button_click:
         try:
             native_res = message.Message.interactiveResponseMessage.nativeFlowResponseMessage
             params_str = getattr(native_res, "paramsJson", "") or getattr(native_res, "params_json", "")
@@ -191,7 +193,7 @@ def on_message(client: NewClient, message: MessageEv):
                     return
 
             if settings.get("مضاد_الروابط", False):
-                bad_patterns = ["http://", "https://", "www.", "https://whatsapp.com", "https://whatsapp.com", "t.me/", "bit.ly/", "tinyurl.com"]
+                bad_patterns = ["http://", "https://", "www.", "https://whatsapp.com", "wa.me/", "t.me/", "bit.ly/", "tinyurl.com"]
                 if any(pattern in msg_text.lower() for pattern in bad_patterns):
                     try:
                         client.revoke_message(chat_jid, sender_jid, msg_id)
@@ -238,4 +240,4 @@ def on_message(client: NewClient, message: MessageEv):
 if __name__ == "__main__":
     load_plugins()
     client.connect()
-            
+        
