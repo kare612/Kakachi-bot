@@ -250,4 +250,4 @@ def on_message(client: NewClient, message: MessageEv):
             try:
                 client.send_reaction(chat_jid, sender_jid, msg_id, "❌")
             except Exception:
-                                          
+                    
