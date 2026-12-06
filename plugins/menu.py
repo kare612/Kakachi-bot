@@ -3,7 +3,8 @@ import config
 from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
     Message,
     InteractiveMessage,
-    FutureProofMessage
+    FutureProofMessage,
+    ContextInfo
 )
 
 COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
@@ -51,7 +52,6 @@ def execute(client, message, args):
             return
 
     try:
-        # استخراج كائن imageMessage من داخل رسالة الصورة المبنية
         built_msg = client.build_image_message(MENU_IMAGE_URL)
 
         ButtonClass = InteractiveMessage.NativeFlowMessage.NativeFlowButton
@@ -59,8 +59,8 @@ def execute(client, message, args):
         btn2 = ButtonClass(name="quick_reply")
 
         param_field = "buttonParamsJSON" if hasattr(btn1, "buttonParamsJSON") else "button_params_json"
-        setattr(btn1, param_field, json.dumps({"display_text": "📜 قائمة الأوامر", "id": "btn_all_cmds"}))
-        setattr(btn2, param_field, json.dumps({"display_text": "♟️ لعب شطرنج", "id": "btn_chess"}))
+        setattr(btn1, param_field, json.dumps({"display_text": "📜 قائمة الأوامر", "id": f"{p}menu btn_all_cmds"}))
+        setattr(btn2, param_field, json.dumps({"display_text": "♟️ لعب شطرنج", "id": f"{p}شطرنج"}))
 
         interactive_msg = InteractiveMessage(
             header=InteractiveMessage.Header(
@@ -75,14 +75,23 @@ def execute(client, message, args):
             nativeFlowMessage=InteractiveMessage.NativeFlowMessage(
                 buttons=[btn1, btn2],
                 messageVersion=1
+            ),
+            contextInfo=ContextInfo(
+                stanzaID=message.Info.ID,
+                participant=message.Info.MessageSource.Sender.User + "@s.whatsapp.net"
             )
         )
 
-        msg = Message(
-            viewOnceMessage=FutureProofMessage(
-                message=Message(interactiveMessage=interactive_msg)
+        # تغليف الرسالة داخل botInvokeMessage لتجاوز حظر واتساب لرسائل الأزرار
+        if hasattr(Message, "botInvokeMessage"):
+            msg = Message(
+                botInvokeMessage=FutureProofMessage(
+                    message=Message(interactiveMessage=interactive_msg)
+                )
             )
-        )
+        else:
+            msg = Message(interactiveMessage=interactive_msg)
+
         client.send_message(chat_jid, msg)
 
     except Exception as e:
