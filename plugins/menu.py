@@ -42,7 +42,6 @@ def execute(client, message, args):
 
 *✦ ─── ❖ 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐃𝐎𝐔𝐇𝐀 ❖ ─── ✦*"""
 
-    # التفاعل عند الضغط على الأزرار
     if args:
         if args[0] == "btn_all_cmds":
             client.send_message(chat_jid, full_menu)
@@ -83,7 +82,6 @@ def execute(client, message, args):
             )
         )
 
-        # تغليف الرسالة لتجاوز فلتر واتساب وإظهار الأزرار
         if hasattr(Message, "botInvokeMessage"):
             msg = Message(
                 botInvokeMessage=FutureProofMessage(
