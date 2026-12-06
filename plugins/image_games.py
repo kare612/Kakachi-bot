@@ -1,13 +1,27 @@
+import os
+import json
 import random
 import urllib.request
 import config
 
-COMMANDS = ["تحدي", "لغز_صورة", "اعلام", "تخطي"]
+COMMANDS = ["تحدي", "لغز_صورة", "اعلام", "تخطي", "نقاطي", "ترتيب"]
 
 ACTIVE_CHALLENGES = {}
-SCORES = {}
+SCORES_FILE = "scores.json"
 
-# بناء روابط الأعلام بصيغة 256x192 الواضحة برمجياً لضمان عدم نقص الرابط
+def load_scores():
+    if os.path.exists(SCORES_FILE):
+        try:
+            with open(SCORES_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+def save_scores(scores):
+    with open(SCORES_FILE, "w", encoding="utf-8") as f:
+        json.dump(scores, f, ensure_ascii=False, indent=2)
+
 BASE = "https://flagcdn.com/256x192/"
 
 COUNTRIES = [
@@ -39,7 +53,9 @@ CHALLENGES_DATA = [
 ]
 
 def normalize_arabic(text):
-    text = text.strip().lower()
+    p = getattr(config, "PREFIX", ".")
+    # إزالة البادئة (.) والمسافات الزائدة لكي يقبل الإجابة سواء بنقطة أو بدون نقطة
+    text = text.strip().lstrip(p).strip().lower()
     text = text.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
     text = text.replace("ة", "ه").replace("ى", "ي")
     if text.startswith("ال"):
@@ -49,6 +65,7 @@ def normalize_arabic(text):
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     chat_id = str(chat_jid.User)
+    sender_id = message.Info.MessageSource.Sender.User
     p = getattr(config, "PREFIX", ".")
 
     raw_text = ""
@@ -58,6 +75,23 @@ def execute(client, message, args):
         raw_text = message.Message.extendedTextMessage.text
 
     cmd = raw_text.strip()[len(p):].split()[0].lower()
+
+    # عرض نقاط العضو أو ترتيب المتصدرين
+    if cmd in ["نقاطي", "ترتيب"]:
+        scores = load_scores()
+        if cmd == "نقاطي":
+            pts = scores.get(sender_id, 0)
+            client.send_message(chat_jid, f"*⭐ رصيد نقاطك الحالي يا @{sender_id}:* `{pts} نقطة`")
+        else:
+            if not scores:
+                client.send_message(chat_jid, "*📊 لا توجد نقاط مسجلة بعد!*")
+                return
+            sorted_scores = sorted(scores.items(), key=lambda x: x[1], reverse=True)[:10]
+            board = "*🏆 قائمة أبطال التحديات:*\n\n"
+            for idx, (uid, pts) in enumerate(sorted_scores, 1):
+                board += f"*{idx}.* @{uid} ➔ `{pts} نقطة`\n"
+            client.send_message(chat_jid, board)
+        return
 
     if cmd == "تخطي":
         if chat_id in ACTIVE_CHALLENGES:
@@ -76,7 +110,7 @@ def execute(client, message, args):
         f"*╚══════════════════════╝*\n\n"
         f"*📌 النوع:* {challenge['type']}\n"
         f"*❓ ما اسم الدولة صاحبة هذا العلم؟*\n\n"
-        f"*⚡ أسرع شخص يكتب الإجابة يفوز!*\n"
+        f"*⚡ اكتب اسم الدولة مباشرة (مثلاً: البرازيل)*\n"
         f"*💡 للتخطي اكتب:* `{p}تخطي`"
     )
 
@@ -101,8 +135,10 @@ def check_answer(client, message, msg_text):
 
     if user_ans == correct_ans:
         original_ans = ACTIVE_CHALLENGES.pop(chat_id)["answer"]
-        SCORES[sender_id] = SCORES.get(sender_id, 0) + 1
-        points = SCORES[sender_id]
+        scores = load_scores()
+        scores[sender_id] = scores.get(sender_id, 0) + 1
+        save_scores(scores)
+        points = scores[sender_id]
 
         win_msg = (
             f"*🎉 إجابة صحيحة وممتازة! 🎉*\n\n"
@@ -114,4 +150,3 @@ def check_answer(client, message, msg_text):
         client.send_message(chat_jid, win_msg)
         return True
     return False
-    
