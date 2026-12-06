@@ -53,17 +53,13 @@ def execute(client, message, args):
             return
 
     try:
-        req = urllib.request.Request(MENU_IMAGE_URL, headers={"User-Agent": "Mozilla/5.0"})
-        img_bytes = urllib.request.urlopen(req, timeout=10).read()
-        uploaded_img = client.upload(img_bytes)
+        # بناء كائن ImageMessage مباشرة بالطريقة الرسمية لـ neonize
+        img_msg = client.build_image_message(MENU_IMAGE_URL)
 
-        # بناء الأزرار بالاسم الصحيح لحقول Protobuf في مكتبة neonize
         ButtonClass = InteractiveMessage.NativeFlowMessage.NativeFlowButton
-        
         btn1 = ButtonClass(name="quick_reply")
         btn2 = ButtonClass(name="quick_reply")
 
-        # ضبط الحقل تلقائياً سواء كان buttonParamsJSON أو button_params_json
         param_field = "buttonParamsJSON" if hasattr(btn1, "buttonParamsJSON") else "button_params_json"
         setattr(btn1, param_field, json.dumps({"display_text": "📜 قائمة الأوامر", "id": "btn_all_cmds"}))
         setattr(btn2, param_field, json.dumps({"display_text": "♟️ لعب شطرنج", "id": "btn_chess"}))
@@ -72,7 +68,7 @@ def execute(client, message, args):
             header=InteractiveMessage.Header(
                 title="⚡ 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡",
                 hasMediaAttachment=True,
-                imageMessage=uploaded_img
+                imageMessage=img_msg
             ),
             body=InteractiveMessage.Body(
                 text='*"𝐿𝑒 𝑠𝑖𝑙𝑒𝑛𝑐𝑒 𝑒𝑠𝑡 𝑙\'𝑎𝑟𝑚𝑒 𝑑𝑒𝑠 𝑓𝑜𝑟𝑡𝑠..."*\n*« لَـيْـسَ كُـلُّ سُـكُـوتٍ ضَـعْـفـاً، فَـفِـي الـصَّـمْـتِ هَـيْـبَـةُ الـمُـلُـوكِ »*'
@@ -97,4 +93,4 @@ def execute(client, message, args):
             client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
         except Exception:
             client.send_message(chat_jid, full_menu)
-        
+    
