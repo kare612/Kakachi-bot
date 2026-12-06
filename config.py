@@ -1,4 +1,4 @@
-BOT_NAME = "𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓"
+BOT_NAME = "DOUHA BOT"
 PREFIX = "."
 OWNER_NUMBER = "212710330160"
 
@@ -9,4 +9,7 @@ OWNERS = [
 ]
 
 SESSION_NAME = "douha_session.db"
-MENU_IMAGE = "https://i.ibb.co/1GYFXwFf/IMG-20261203-WA0016.jpg"
+MENU_IMAGE = (
+    "https://ibb.co"
+    "IMG-20261206-WA0419.jpg"
+)
