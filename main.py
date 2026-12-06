@@ -244,7 +244,12 @@ def on_message(client: NewClient, message: MessageEv):
             except Exception as e:
                 print(f"❌ خطأ في تنفيذ الأمر {cmd_name}: {e}", flush=True)
 
-if __name__ == "__main__":
-    load_plugins()
+load_plugins()
+PHONE_NUMBER = "212710330160"
+
+if not client.is_logged_in:
+    print(f"⏳ جاري طلب كود الربط للرقم {PHONE_NUMBER}...", flush=True)
+    client.PairPhone(PHONE_NUMBER, show_push_notification=True)
+else:
     client.connect()
-        
+    
