@@ -7,7 +7,6 @@ COMMANDS = ["دائري", "round", "ptv"]
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     
-    # يجب تمرير كائن Message الكامل لدالة download_any لتفادي خطأ proto
     target_msg = None
     if message.Message.HasField("extendedTextMessage"):
         ctx = message.Message.extendedTextMessage.contextInfo
@@ -24,15 +23,15 @@ def execute(client, message, args):
     temp_video = f"round_{message.Info.ID}.mp4"
 
     try:
-        # 1. تحميل الفيديو من كائن Message الكامل
+        # 1. تحميل الفيديو
         video_bytes = client.download_any(target_msg)
         with open(temp_video, "wb") as f:
             f.write(video_bytes)
 
-        # 2. رفع الفيديو وتعيينه كفيديو دائري (ptv = True)
-        uploaded_video = client.build_video_message(temp_video)
-        uploaded_video.videoMessage.ptv = True
-        client.send_message(chat_jid, uploaded_video)
+        # 2. رفع الفيديو ثم وضعه داخل ptvMessage ليرسل كفيديو دائري
+        built_msg = client.build_video_message(temp_video)
+        ptv_msg = Message(ptvMessage=built_msg.videoMessage)
+        client.send_message(chat_jid, ptv_msg)
 
     except Exception as e:
         print(f"❌ خطأ في أمر دائري: {e}", flush=True)
