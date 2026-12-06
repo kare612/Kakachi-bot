@@ -23,7 +23,10 @@ def save_scores(scores):
     with open(SCORES_FILE, "w", encoding="utf-8") as f:
         json.dump(scores, f, ensure_ascii=False, indent=2)
 
-# قائمة الشخصيات (يجلب البوت صورهم الحقيقية تلقائياً من Wikipedia API)
+# النطاق الصحيح لواجهة Wikipedia API الرسمية
+WIKI_API = "https://wikipedia.org"
+TTS_API = "https://google.com"
+
 FACES_DATA = [
     {"wiki": "Cristiano_Ronaldo", "hint": "لاعب كرة قدم برتغالي أسطوري ⚽", "answers": ["كريستيانو", "رونالدو", "كريستيانو رونالدو"]},
     {"wiki": "Lionel_Messi", "hint": "لاعب كرة قدم أرجنتيني بطل العالم ⚽", "answers": ["ميسي", "ليونيل ميسي"]},
@@ -37,7 +40,6 @@ FACES_DATA = [
     {"wiki": "Nikola_Tesla", "hint": "مخترع التيار المتردد والكهرباء اللاسلكية ⚡", "answers": ["نيكولا تسلا", "تسلا"]}
 ]
 
-# أصوات للتحويل الصوتي الفوري (بدون روابط خارجية قد تتعطل)
 VOICES_DATA = [
     {"phrase": "أنا ملك الغابة وأزأر بصوت عالٍ فمن أكون؟", "hint": "حيوان مفترس 🦁", "answers": ["اسد", "الاسد"]},
     {"phrase": "أنا أسرع كائن بري على وجه الأرض فمن أكون؟", "hint": "حيوان سريع 🐆", "answers": ["فهد", "الفهد"]},
@@ -46,14 +48,12 @@ VOICES_DATA = [
 ]
 
 def get_wiki_image(page_title):
-    # جلب رابط الصورة المباشر عالي الجودة من Wikipedia API الرسمي
-    api_url = f"https://wikipedia.org{urllib.parse.quote(page_title)}"
+    api_url = WIKI_API + urllib.parse.quote(page_title)
     req = urllib.request.Request(api_url, headers={"User-Agent": "DouhaWhatsAppBot/1.0 (contact@douhabot.com)"})
     res = urllib.request.urlopen(req, timeout=10).read().decode("utf-8")
     data = json.loads(res)
     img_url = data.get("thumbnail", {}).get("source") or data.get("originalimage", {}).get("source")
     
-    # تحميل الصورة نفسها بالهيدر المعتمد لدى ويكيبيديا
     img_req = urllib.request.Request(img_url, headers={"User-Agent": "DouhaWhatsAppBot/1.0 (contact@douhabot.com)"})
     return urllib.request.urlopen(img_req, timeout=10).read()
 
@@ -87,19 +87,19 @@ def execute(client, message, args):
             client.send_message(chat_jid, "*⚠️ لا يوجد تحدي نشط حالياً.*")
         return
 
-    # 1. تحدي الصوت (.صوت_من) - يولّد مقطعاً صوتياً فورياً من Google TTS
+    # 1. تحدي الصوت (.صوت_من)
     if cmd == "صوت_من":
         item = random.choice(VOICES_DATA)
         ACTIVE_WHO[chat_id] = item
         try:
-            tts_url = f"https://google.com{urllib.parse.quote(item['phrase'])}&tl=ar&client=tw-ob"
+            tts_url = f"{TTS_API}{urllib.parse.quote(item['phrase'])}&tl=ar&client=tw-ob"
             req = urllib.request.Request(tts_url, headers={"User-Agent": "Mozilla/5.0"})
             audio_bytes = urllib.request.urlopen(req, timeout=10).read()
             client.send_audio(chat_jid, audio_bytes, ptt=True)
             client.send_message(chat_jid, f"*🎧 استمع للبصمة الصوتية واكتب الإجابة!*\n*💡 تلميح:* {item['hint']}")
         except Exception as e:
             print(f"❌ خطأ في الصوت: {e}", flush=True)
-            client.send_message(chat_jid, f"*⚠️ تعذر توليد الصوت، حاول مجدداً بأمر {p}صوت_من*")
+            client.send_message(chat_jid, f"*⚠️ تعذر توليد الصوت:* `{e}`")
         return
 
     # 2. تحدي صورة الوجه (.من_هو)
@@ -150,4 +150,4 @@ def check_answer(client, message, msg_text):
         client.send_message(chat_jid, win_msg)
         return True
     return False
-            
+        
