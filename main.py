@@ -120,9 +120,15 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
 
 @client.event(MessageEv)
 def on_message(client: NewClient, message: MessageEv):
-    # السماح للبوت بالرد على ضغطات الأزرار حتى لو كانت من نفس رقم البوت
+    # السماح للبوت بالرد على الأزرار حتى عند الضغط من نفس رقم البوت
+    button_texts = ["📜 قائمة الأوامر", "♟️ لعب شطرنج"]
     is_button_click = message.Message.HasField("interactiveResponseMessage")
-    if message.Info.MessageSource.IsFromMe and not is_button_click:
+    is_button_reply = (
+        message.Message.HasField("extendedTextMessage") and
+        message.Message.extendedTextMessage.text.strip() in button_texts
+    )
+
+    if message.Info.MessageSource.IsFromMe and not (is_button_click or is_button_reply):
         return
 
     chat_jid = message.Info.MessageSource.Chat
@@ -156,6 +162,15 @@ def on_message(client: NewClient, message: MessageEv):
             print(f"⚠️ خطأ في قراءة الزر: {e}", flush=True)
 
     msg_text = (msg_text or "").strip()
+
+    # تحويل نص الزر الظاهر إلى أمر برمجي مباشر
+    button_map = {
+        "📜 قائمة الأوامر": f"{config.PREFIX}menu btn_all_cmds",
+        "♟️ لعب شطرنج": f"{config.PREFIX}شطرنج"
+    }
+    if msg_text in button_map:
+        msg_text = button_map[msg_text]
+
     if not msg_text:
         return
 
@@ -193,7 +208,7 @@ def on_message(client: NewClient, message: MessageEv):
                     return
 
             if settings.get("مضاد_الروابط", False):
-                bad_patterns = ["http://", "https://", "www.", "https://whatsapp.com", "wa.me/", "t.me/", "bit.ly/", "tinyurl.com"]
+                bad_patterns = ["http://", "https://", "www.", "https://whatsapp.com", "https://whatsapp.com", "t.me/", "bit.ly/", "tinyurl.com"]
                 if any(pattern in msg_text.lower() for pattern in bad_patterns):
                     try:
                         client.revoke_message(chat_jid, sender_jid, msg_id)
@@ -235,9 +250,4 @@ def on_message(client: NewClient, message: MessageEv):
             try:
                 client.send_reaction(chat_jid, sender_jid, msg_id, "❌")
             except Exception:
-                pass
-
-if __name__ == "__main__":
-    load_plugins()
-    client.connect()
-        
+                                          
