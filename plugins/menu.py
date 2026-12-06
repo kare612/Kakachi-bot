@@ -1,4 +1,11 @@
+import json
+import urllib.request
 import config
+from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
+    Message,
+    InteractiveMessage,
+    FutureProofMessage
+)
 
 COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
 MENU_IMAGE_URL = "https://i.ibb.co/1GYFXwFf/IMG-20261203-WA0016.jpg"
@@ -33,12 +40,61 @@ def execute(client, message, args):
 *◈ ──『 🧠 الـذكـاء والـتـحـمـيـل 』── ◈*
 • `{p}ذكاء` | `{p}فيديو` | `{p}صوت` | `{p}قران`
 
-*📲 تواصل مع المطور:* wa.me/{config.OWNER_NUMBER}
 *✦ ─── ❖ 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐃𝐎𝐔𝐇𝐀 ❖ ─── ✦*"""
 
+    # التفاعل عند الضغط على الأزرار
+    if args:
+        if args[0] == "btn_all_cmds":
+            client.send_message(chat_jid, full_menu)
+            return
+        elif args[0] == "btn_chess":
+            from plugins import chess_game
+            chess_game.execute(client, message, [])
+            return
+
     try:
-        client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
+        req = urllib.request.Request(MENU_IMAGE_URL, headers={"User-Agent": "Mozilla/5.0"})
+        img_bytes = urllib.request.urlopen(req, timeout=10).read()
+        uploaded_img = client.upload(img_bytes)
+
+        # بناء الأزرار بالاسم الصحيح لحقول Protobuf في مكتبة neonize
+        ButtonClass = InteractiveMessage.NativeFlowMessage.NativeFlowButton
+        
+        btn1 = ButtonClass(name="quick_reply")
+        btn2 = ButtonClass(name="quick_reply")
+
+        # ضبط الحقل تلقائياً سواء كان buttonParamsJSON أو button_params_json
+        param_field = "buttonParamsJSON" if hasattr(btn1, "buttonParamsJSON") else "button_params_json"
+        setattr(btn1, param_field, json.dumps({"display_text": "📜 قائمة الأوامر", "id": "btn_all_cmds"}))
+        setattr(btn2, param_field, json.dumps({"display_text": "♟️ لعب شطرنج", "id": "btn_chess"}))
+
+        interactive_msg = InteractiveMessage(
+            header=InteractiveMessage.Header(
+                title="⚡ 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡",
+                hasMediaAttachment=True,
+                imageMessage=uploaded_img
+            ),
+            body=InteractiveMessage.Body(
+                text='*"𝐿𝑒 𝑠𝑖𝑙𝑒𝑛𝑐𝑒 𝑒𝑠𝑡 𝑙\'𝑎𝑟𝑚𝑒 𝑑𝑒𝑠 𝑓𝑜𝑟𝑡𝑠..."*\n*« لَـيْـسَ كُـلُّ سُـكُـوتٍ ضَـعْـفـاً، فَـفِـي الـصَّـمْـتِ هَـيْـبَـةُ الـمُـلُـوكِ »*'
+            ),
+            footer=InteractiveMessage.Footer(text="اختر من الأزرار بالأسفل 👇"),
+            nativeFlowMessage=InteractiveMessage.NativeFlowMessage(
+                buttons=[btn1, btn2],
+                messageVersion=1
+            )
+        )
+
+        msg = Message(
+            viewOnceMessage=FutureProofMessage(
+                message=Message(interactiveMessage=interactive_msg)
+            )
+        )
+        client.send_message(chat_jid, msg)
+
     except Exception as e:
-        print(f"⚠️ تعذر إرسال الصورة: {e}", flush=True)
-        client.send_message(chat_jid, full_menu)
+        print(f"⚠️ تعذر إرسال الأزرار: {e}", flush=True)
+        try:
+            client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
+        except Exception:
+            client.send_message(chat_jid, full_menu)
         
