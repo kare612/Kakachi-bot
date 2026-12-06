@@ -9,7 +9,7 @@ from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
 
 COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
 MENU_IMAGE_URL = (
-    "https://ibb.co"
+    "https://i.ibb.co/DDcdDrZH/"
     "IMG-20261206-WA0419.jpg"
 )
 
