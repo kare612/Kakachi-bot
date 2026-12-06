@@ -2,6 +2,7 @@ import os
 import json
 import random
 import urllib.request
+import urllib.parse
 import config
 
 COMMANDS = ["من_هو", "شخصية", "وجه", "صوت_من", "تخطي_شخصية"]
@@ -22,58 +23,39 @@ def save_scores(scores):
     with open(SCORES_FILE, "w", encoding="utf-8") as f:
         json.dump(scores, f, ensure_ascii=False, indent=2)
 
-# قاعدة بيانات صور وجوه المشاهير واللاعبين (روابط مباشرة سريعة من Wikimedia)
+# قائمة الشخصيات (يجلب البوت صورهم الحقيقية تلقائياً من Wikipedia API)
 FACES_DATA = [
-    {
-        "hint": "لاعب كرة قدم برتغالي أسطوري ⚽",
-        "url": "https://wikimedia.org",
-        "answers": ["كريستيانو", "رونالدو", "كريستيانو رونالدو", "cristiano", "ronaldo"]
-    },
-    {
-        "hint": "لاعب كرة قدم أرجنتيني بطل العالم ⚽",
-        "url": "https://wikimedia.org",
-        "answers": ["ميسي", "ليونيل ميسي", "messi"]
-    },
-    {
-        "hint": "نجم المنتخب المغربي وباريس سان جيرمان 🇲🇦",
-        "url": "https://wikimedia.org",
-        "answers": ["حكيمي", "اشرف حكيمي", "hakimi"]
-    },
-    {
-        "hint": "عالم فيزياء صاحب نظرية النسبية 🧠",
-        "url": "https://wikimedia.org",
-        "answers": ["اينشتاين", "البرت اينشتاين", "einstein"]
-    },
-    {
-        "hint": "مؤسس شركة مايكروسوفت 💻",
-        "url": "https://wikimedia.org",
-        "answers": ["بيل غيتس", "بيل جيتس", "bill gates"]
-    },
-    {
-        "hint": "مؤسس شركة تسلا ومنصة إكس 🚀",
-        "url": "https://wikimedia.org",
-        "answers": ["ايلون ماسك", "ماسك", "elon musk"]
-    }
+    {"wiki": "Cristiano_Ronaldo", "hint": "لاعب كرة قدم برتغالي أسطوري ⚽", "answers": ["كريستيانو", "رونالدو", "كريستيانو رونالدو"]},
+    {"wiki": "Lionel_Messi", "hint": "لاعب كرة قدم أرجنتيني بطل العالم ⚽", "answers": ["ميسي", "ليونيل ميسي"]},
+    {"wiki": "Achraf_Hakimi", "hint": "نجم المنتخب المغربي وباريس سان جيرمان 🇲🇦", "answers": ["حكيمي", "اشرف حكيمي"]},
+    {"wiki": "Albert_Einstein", "hint": "عالم فيزياء صاحب نظرية النسبية 🧠", "answers": ["اينشتاين", "البرت اينشتاين"]},
+    {"wiki": "Elon_Musk", "hint": "مؤسس شركة تسلا ومنصة إكس 🚀", "answers": ["ايلون ماسك", "ماسك"]},
+    {"wiki": "Bill_Gates", "hint": "مؤسس شركة مايكروسوفت 💻", "answers": ["بيل غيتس", "بيل جيتس"]},
+    {"wiki": "Kylian_Mbappé", "hint": "مهاجم فرنسي سريع ونجم ريال مدريد ⚽", "answers": ["مبابي", "كيليان مبابي"]},
+    {"wiki": "Neymar", "hint": "نجم كرة قدم برازيلي مهاري 🇧🇷", "answers": ["نيمار"]},
+    {"wiki": "Mohamed_Salah", "hint": "نجم المنتخب المصري وليفربول 🇪🇬", "answers": ["محمد صلاح", "صلاح"]},
+    {"wiki": "Nikola_Tesla", "hint": "مخترع التيار المتردد والكهرباء اللاسلكية ⚡", "answers": ["نيكولا تسلا", "تسلا"]}
 ]
 
-# قاعدة بيانات الأصوات (تخمين صاحب الصوت)
-SOUNDS_DATA = [
-    {
-        "hint": "صوت ملك الغابة 🦁",
-        "url": "https://wikimedia.org",
-        "answers": ["اسد", "الاسد", "lion"]
-    },
-    {
-        "hint": "صوت حيوان مفترس يعوي في الليل 🐺",
-        "url": "https://wikimedia.org",
-        "answers": ["ذئب", "الذئب", "wolf"]
-    },
-    {
-        "hint": "صوت أليف يموء في المنازل 🐱",
-        "url": "https://wikimedia.org",
-        "answers": ["قط", "قطة", "القط", "القطة", "cat"]
-    }
+# أصوات للتحويل الصوتي الفوري (بدون روابط خارجية قد تتعطل)
+VOICES_DATA = [
+    {"phrase": "أنا ملك الغابة وأزأر بصوت عالٍ فمن أكون؟", "hint": "حيوان مفترس 🦁", "answers": ["اسد", "الاسد"]},
+    {"phrase": "أنا أسرع كائن بري على وجه الأرض فمن أكون؟", "hint": "حيوان سريع 🐆", "answers": ["فهد", "الفهد"]},
+    {"phrase": "أنا أطير في الليل وأرى بالصدى فمن أكون؟", "hint": "كائن ليلي 🦇", "answers": ["خفاش", "الخفاش", "وطواط"]},
+    {"phrase": "أنا سفينة الصحراء وأتحمل العطش لأيام فمن أكون؟", "hint": "حيوان صحراوي 🐪", "answers": ["جمل", "الجمل", "ناقة"]}
 ]
+
+def get_wiki_image(page_title):
+    # جلب رابط الصورة المباشر عالي الجودة من Wikipedia API الرسمي
+    api_url = f"https://wikipedia.org{urllib.parse.quote(page_title)}"
+    req = urllib.request.Request(api_url, headers={"User-Agent": "DouhaWhatsAppBot/1.0 (contact@douhabot.com)"})
+    res = urllib.request.urlopen(req, timeout=10).read().decode("utf-8")
+    data = json.loads(res)
+    img_url = data.get("thumbnail", {}).get("source") or data.get("originalimage", {}).get("source")
+    
+    # تحميل الصورة نفسها بالهيدر المعتمد لدى ويكيبيديا
+    img_req = urllib.request.Request(img_url, headers={"User-Agent": "DouhaWhatsAppBot/1.0 (contact@douhabot.com)"})
+    return urllib.request.urlopen(img_req, timeout=10).read()
 
 def normalize_arabic(text):
     p = getattr(config, "PREFIX", ".")
@@ -102,29 +84,25 @@ def execute(client, message, args):
             ans = ACTIVE_WHO.pop(chat_id)["answers"][0]
             client.send_message(chat_jid, f"*⏭️ تم التخطي! الإجابة الصحيحة كانت:* *{ans}*")
         else:
-            client.send_message(chat_jid, f"*⚠️ لا يوجد تحدي نشط حالياً.*")
+            client.send_message(chat_jid, "*⚠️ لا يوجد تحدي نشط حالياً.*")
         return
 
-    # 1. لعبة معرفة الصوت (.صوت_من)
+    # 1. تحدي الصوت (.صوت_من) - يولّد مقطعاً صوتياً فورياً من Google TTS
     if cmd == "صوت_من":
-        item = random.choice(SOUNDS_DATA)
+        item = random.choice(VOICES_DATA)
         ACTIVE_WHO[chat_id] = item
         try:
-            req = urllib.request.Request(item["url"], headers={'User-Agent': 'Mozilla/5.0'})
+            tts_url = f"https://google.com{urllib.parse.quote(item['phrase'])}&tl=ar&client=tw-ob"
+            req = urllib.request.Request(tts_url, headers={"User-Agent": "Mozilla/5.0"})
             audio_bytes = urllib.request.urlopen(req, timeout=10).read()
-            client.send_audio(chat_jid, audio_bytes)
-            msg = (
-                f"*🎧 تحدي الصوت 🎧*\n\n"
-                f"*💡 تلميح:* {item['hint']}\n"
-                f"*❓ استمع للصوت واكتب اسم صاحبه مباشرة!*"
-            )
-            client.send_message(chat_jid, msg)
+            client.send_audio(chat_jid, audio_bytes, ptt=True)
+            client.send_message(chat_jid, f"*🎧 استمع للبصمة الصوتية واكتب الإجابة!*\n*💡 تلميح:* {item['hint']}")
         except Exception as e:
             print(f"❌ خطأ في الصوت: {e}", flush=True)
-            client.send_message(chat_jid, f"*⚠️ تعذر تحميل الصوت، حاول مجدداً بأمر {p}صوت_من*")
+            client.send_message(chat_jid, f"*⚠️ تعذر توليد الصوت، حاول مجدداً بأمر {p}صوت_من*")
         return
 
-    # 2. لعبة معرفة الوجه (.من_هو / .شخصية / .وجه)
+    # 2. تحدي صورة الوجه (.من_هو)
     item = random.choice(FACES_DATA)
     ACTIVE_WHO[chat_id] = item
 
@@ -138,12 +116,11 @@ def execute(client, message, args):
     )
 
     try:
-        req = urllib.request.Request(item["url"], headers={'User-Agent': 'Mozilla/5.0'})
-        img_bytes = urllib.request.urlopen(req, timeout=10).read()
+        img_bytes = get_wiki_image(item["wiki"])
         client.send_image(chat_jid, img_bytes, caption=caption)
     except Exception as e:
-        print(f"❌ خطأ في صورة الشخصية: {e}", flush=True)
-        client.send_message(chat_jid, f"*⚠️ تعذر تحميل الصورة، حاول مجدداً بأمر {p}من_هو*")
+        print(f"❌ خطأ في صورة الشخصية ({item['wiki']}): {e}", flush=True)
+        client.send_message(chat_jid, f"*⚠️ تعذر تحميل الصورة:* `{e}`")
 
 def check_answer(client, message, msg_text):
     chat_jid = message.Info.MessageSource.Chat
@@ -173,3 +150,4 @@ def check_answer(client, message, msg_text):
         client.send_message(chat_jid, win_msg)
         return True
     return False
+            
