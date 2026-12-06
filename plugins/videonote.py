@@ -1,55 +1,54 @@
 import os
-import time
 import subprocess
+import imageio_ffmpeg
 import config
 
-COMMANDS = ["دائري", "فيديو_دائري", "ptv", "round"]
+COMMANDS = ["دائري", "round", "ptv"]
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
-    quoted = message.Message.extendedTextMessage.contextInfo.quotedMessage
+    
+    # التحقق من وجود رد على فيديو
+    quoted = None
+    if message.Message.HasField("extendedTextMessage"):
+        ctx = message.Message.extendedTextMessage.contextInfo
+        if ctx.HasField("quotedMessage") and ctx.quotedMessage.HasField("videoMessage"):
+            quoted = ctx.quotedMessage
 
-    has_video = message.Message.HasField("videoMessage") or (quoted and quoted.HasField("videoMessage"))
-
-    if not has_video:
-        client.send_message(chat_jid, f"*❌ يرجى إرسال فيديو مع كتابة {config.PREFIX}دائري أو الرد على فيديو بالأمر.*")
+    if not quoted and not message.Message.HasField("videoMessage"):
+        client.send_message(chat_jid, f"*⚠️ يرجى الرد على فيديو بأمر {config.PREFIX}دائري*")
         return
 
-    client.send_message(chat_jid, "*⏳ جاري تحويل الفيديو إلى دائري، يرجى الانتظار...*")
-    ts = int(time.time())
-    raw_vid = f"raw_{ts}.mp4"
-    round_vid = f"round_{ts}.mp4"
+    client.send_message(chat_jid, "*⏳ جاري تحويل الفيديو إلى دائري...*")
+
+    input_path = f"in_{message.Info.ID}.mp4"
+    output_path = f"out_{message.Info.ID}.mp4"
 
     try:
-        target_msg = quoted if (quoted and quoted.HasField("videoMessage")) else message.Message
+        target_msg = quoted if quoted else message.Message
         video_bytes = client.download_any(target_msg)
-
-        with open(raw_vid, "wb") as f:
+        with open(input_path, "wb") as f:
             f.write(video_bytes)
 
-        # قص الفيديو لمربع 512x512 وتحديد المدة بحد أقصى 59 ثانية ليعمل كفيديو دائري في واتساب
-        ffmpeg_cmd = [
-            "ffmpeg", "-y", "-i", raw_vid,
-            "-t", "59",
-            "-vf", "crop='min(iw,ih)':'min(iw,ih)',scale=512:512",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "26",
-            "-c:a", "aac", "-b:a", "128k",
-            round_vid
-        ]
-        subprocess.run(ffmpeg_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        # استخدام مسار مكتبة imageio_ffmpeg التي ثبتّها للتو
+        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
-        # إرسال الفيديو كـ Video Note (دائري)
-        client.send_video(
-            chat_jid,
-            round_vid,
-            view_once=False,
-            is_gif=False,
-            ptv=True
-        )
+        cmd = [
+            ffmpeg_exe, "-y", "-i", input_path,
+            "-vf", "crop='min(iw,ih)':'min(iw,ih)',scale=360:360",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+            "-c:a", "aac", "-b:a", "64k",
+            "-t", "59", output_path
+        ]
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+        client.send_video(chat_jid, output_path, is_ptv=True)
 
     except Exception as e:
-        print(f"خطأ في تحويل الفيديو الدائري: {e}")
-        client.send_message(chat_jid, "*⚠️ تعذر تحويل الفيديو. تأكد من أن أداة ffmpeg مثبتة في الاستضافة وأن الفيديو ليس طويلاً جداً.*")
+        print(f"❌ خطأ في أمر دائري: {e}", flush=True)
+        client.send_message(chat_jid, f"*⚠️ فشل التحويل:* `{e}`")
     finally:
-        if os.path.exists(raw_vid): os.remove(raw_vid)
-        if os.path.exists(round_vid): os.remove(round_vid)
+        for path in [input_path, output_path]:
+            if os.path.exists(path):
+                os.remove(path)
+                
