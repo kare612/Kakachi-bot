@@ -123,9 +123,7 @@ def on_message(client: NewClient, message: MessageEv):
     is_btn_cmds = ("قائمة الأوامر" in raw_proto_str) or ("btn_all_cmds" in raw_proto_str)
     is_btn_chess = ("لعب شطرنج" in raw_proto_str)
 
-    # السماح بتشغيل الأوامر وضغطات الأزرار حتى لو أُرسلت من نفس رقم البوت
     if message.Info.MessageSource.IsFromMe:
-        # منع البوت من الرد على رسائله التلقائية (تجنب التكرار اللانهائي)
         if any(mark in raw_proto_str for mark in ["𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓", "نـداء جـمـاعـي", "POWERED BY DOUHA"]):
             return
 
@@ -133,7 +131,6 @@ def on_message(client: NewClient, message: MessageEv):
     sender_jid = message.Info.MessageSource.Sender
     msg_id = message.Info.ID
 
-    # تجاهل الرسائل القادمة من معرفات محظورة (ما لم تكن من نفس رقم البوت)
     if not message.Info.MessageSource.IsFromMe:
         sender_str = f"{sender_jid.User}@{sender_jid.Server}"
         chat_str = f"{chat_jid.User}@{chat_jid.Server}"
@@ -141,7 +138,6 @@ def on_message(client: NewClient, message: MessageEv):
         if sender_str in banned_jids or chat_str in banned_jids:
             return
 
-    # تنفيذ أمر الزر مباشرة بمجرد الضغط عليه
     if is_btn_cmds:
         if "menu" in commands:
             try:
@@ -157,7 +153,6 @@ def on_message(client: NewClient, message: MessageEv):
                 print(f"❌ خطأ في زر الشطرنج: {e}", flush=True)
         return
 
-    # استخراج النص للرسائل العادية
     msg_text = ""
     if message.Message.conversation:
         msg_text = message.Message.conversation
@@ -172,7 +167,6 @@ def on_message(client: NewClient, message: MessageEv):
     if not msg_text:
         return
 
-    # فحص إعدادات الحماية في المجموعات
     if message.Info.MessageSource.IsGroup:
         group_id = str(chat_jid.User)
         sender_id = sender_jid.User
@@ -215,7 +209,6 @@ def on_message(client: NewClient, message: MessageEv):
                         pass
                     return
 
-    # فحص إجابات الألعاب التفاعلية
     for mod in loaded_modules:
         if hasattr(mod, "check_answer"):
             try:
@@ -224,7 +217,6 @@ def on_message(client: NewClient, message: MessageEv):
             except Exception as e:
                 print(f"⚠️ خطأ في فحص الإجابة: {e}", flush=True)
 
-    # تنفيذ الأوامر التي تبدأ بالبادئة
     if not msg_text.startswith(config.PREFIX):
         return
 
@@ -239,5 +231,10 @@ def on_message(client: NewClient, message: MessageEv):
 
 if __name__ == "__main__":
     load_plugins()
-    client.connect()
-            
+    if not os.path.exists(f"{config.SESSION_NAME}.db"):
+        phone_to_pair = "212710330160"
+        print(f"📲 جاري طلب كود الربط للرقم: {phone_to_pair} ...", flush=True)
+        client.PairPhone(phone_to_pair, show_push_notification=True)
+    else:
+        client.connect()
+                        
