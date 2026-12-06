@@ -193,7 +193,7 @@ def on_message(client: NewClient, message: MessageEv):
         sender_id = sender_jid.User
         settings = get_group_settings(group_id)
 
-        owners_list = set(getattr(config, "OWNERS", []) + [config.OWNER_NUMBER, "212710330160", "212773132676", "92337753616410"])
+        owners_list = set(getattr(config, "OWNERS", []) + [config.OWNER_NUMBER])
         is_owner = (sender_id in owners_list) or message.Info.MessageSource.IsFromMe
 
         if not settings.get("البوت", True):
@@ -245,11 +245,5 @@ def on_message(client: NewClient, message: MessageEv):
                 print(f"❌ خطأ في تنفيذ الأمر {cmd_name}: {e}", flush=True)
 
 load_plugins()
-PHONE_NUMBER = "212710330160"
-
-if not client.is_logged_in:
-    print(f"⏳ جاري طلب كود الربط للرقم {PHONE_NUMBER}...", flush=True)
-    client.PairPhone(PHONE_NUMBER, show_push_notification=True)
-else:
-    client.connect()
+client.connect(pairphone=str(config.OWNER_NUMBER))
     
