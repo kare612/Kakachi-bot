@@ -1,15 +1,13 @@
 import random
+import urllib.request
 import config
 
-# الأوامر المتاحة للعبة الصور
 COMMANDS = ["تحدي", "لغز_صورة", "اعلام", "فواكه", "شخصية", "تخطي"]
 
-# تخزين التحديات النشطة لكل مجموعة (chat_id: {"answer": "...", "type": "..."})
 ACTIVE_CHALLENGES = {}
-# تخزين نقاط الفائزين
 SCORES = {}
 
-# قاعدة بيانات تحديات الصور (يمكنك إضافة المزيد من الروابط بسهولة)
+# روابط صور مباشرة وصحيحة 100%
 CHALLENGES_DATA = [
     # أعلام الدول
     {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "المغرب"},
@@ -22,24 +20,20 @@ CHALLENGES_DATA = [
     {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "فرنسا"},
     {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "اسبانيا"},
     {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "تركيا"},
+    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "تونس"},
+    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "العراق"},
 
-    # فواكه وأطعمة
-    {"type": "فاكهة / طعام 🍎", "url": "https://unsplash.com", "answer": "تفاح"},
-    {"type": "فاكهة / طعام 🍎", "url": "https://unsplash.com", "answer": "موز"},
-    {"type": "فاكهة / طعام 🍎", "url": "https://unsplash.com", "answer": "بطيخ"},
-    {"type": "فاكهة / طعام 🍎", "url": "https://unsplash.com", "answer": "فراولة"},
-    {"type": "فاكهة / طعام 🍎", "url": "https://unsplash.com", "answer": "اناناس"},
-
-    # حيوانات
+    # فواكه وحيوانات
+    {"type": "فاكهة 🍎", "url": "https://unsplash.com", "answer": "تفاح"},
+    {"type": "فاكهة 🍌", "url": "https://unsplash.com", "answer": "موز"},
+    {"type": "فاكهة 🍉", "url": "https://unsplash.com", "answer": "بطيخ"},
+    {"type": "فاكهة 🍓", "url": "https://unsplash.com", "answer": "فراولة"},
     {"type": "حيوان 🦁", "url": "https://unsplash.com", "answer": "اسد"},
-    {"type": "حيوان 🦁", "url": "https://unsplash.com", "answer": "فيل"},
-    {"type": "حيوان 🦁", "url": "https://unsplash.com", "answer": "كلب"},
-    {"type": "حيوان 🦁", "url": "https://unsplash.com", "answer": "قطة"},
-    {"type": "حيوان 🦁", "url": "https://unsplash.com", "answer": "ثعلب"}
+    {"type": "حيوان 🐘", "url": "https://unsplash.com", "answer": "فيل"},
+    {"type": "حيوان 🦊", "url": "https://unsplash.com", "answer": "ثعلب"}
 ]
 
 def normalize_arabic(text):
-    # توحيد الحروف العربية لكي يقبل البوت الإجابة سواء بهمزة أو بدونها
     text = text.strip().lower()
     text = text.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
     text = text.replace("ة", "ه").replace("ى", "ي")
@@ -60,7 +54,6 @@ def execute(client, message, args):
 
     cmd = raw_text.strip()[len(p):].split()[0].lower()
 
-    # أمر تخطي التحدي الحالي
     if cmd == "تخطي":
         if chat_id in ACTIVE_CHALLENGES:
             ans = ACTIVE_CHALLENGES.pop(chat_id)["answer"]
@@ -69,7 +62,6 @@ def execute(client, message, args):
             client.send_message(chat_jid, f"*⚠️ لا يوجد تحدي شغال حالياً. اكتب {p}تحدي للبدء!*")
         return
 
-    # اختيار تحدي عشوائي
     challenge = random.choice(CHALLENGES_DATA)
     ACTIVE_CHALLENGES[chat_id] = challenge
 
@@ -84,11 +76,14 @@ def execute(client, message, args):
     )
 
     try:
-        client.send_image(chat_jid, challenge["url"], caption=caption)
-    except Exception:
+        # تحميل الصورة مع User-Agent لتفادي حظر الخوادم
+        req = urllib.request.Request(challenge["url"], headers={'User-Agent': 'Mozilla/5.0'})
+        img_bytes = urllib.request.urlopen(req, timeout=10).read()
+        client.send_image(chat_jid, img_bytes, caption=caption)
+    except Exception as e:
+        print(f"❌ خطأ في صورة التحدي: {e}", flush=True)
         client.send_message(chat_jid, f"*⚠️ تعذر تحميل الصورة، حاول مرة أخرى بأمر {p}تحدي*")
 
-# دالة التحقق التلقائي من إجابات الأعضاء بدون الحاجة لكتابة نقطة
 def check_answer(client, message, msg_text):
     chat_jid = message.Info.MessageSource.Chat
     chat_id = str(chat_jid.User)
@@ -115,3 +110,4 @@ def check_answer(client, message, msg_text):
         client.send_message(chat_jid, win_msg)
         return True
     return False
+        
