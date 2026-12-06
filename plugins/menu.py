@@ -42,6 +42,7 @@ def execute(client, message, args):
 
 *✦ ─── ❖ 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐃𝐎𝐔𝐇𝐀 ❖ ─── ✦*"""
 
+    # التفاعل عند الضغط على الأزرار
     if args:
         if args[0] == "btn_all_cmds":
             client.send_message(chat_jid, full_menu)
@@ -82,7 +83,7 @@ def execute(client, message, args):
             )
         )
 
-        # تغليف الرسالة داخل botInvokeMessage لتجاوز حظر واتساب لرسائل الأزرار
+        # تغليف الرسالة لتجاوز فلتر واتساب وإظهار الأزرار
         if hasattr(Message, "botInvokeMessage"):
             msg = Message(
                 botInvokeMessage=FutureProofMessage(
@@ -100,4 +101,4 @@ def execute(client, message, args):
             client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
         except Exception:
             client.send_message(chat_jid, full_menu)
-            
+        
