@@ -119,16 +119,16 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
 
 @client.event(MessageEv)
 def on_message(client: NewClient, message: MessageEv):
-    raw_preview = ""
+    check_text = ""
     if message.Message.conversation:
-        raw_preview = message.Message.conversation
+        check_text = message.Message.conversation
     elif message.Message.HasField("extendedTextMessage"):
-        raw_preview = message.Message.extendedTextMessage.text
+        check_text = message.Message.extendedTextMessage.text
 
     is_button_click = message.Message.HasField("interactiveResponseMessage")
-    is_button_reply = ("قائمة الأوامر" in raw_preview) or ("لعب شطرنج" in raw_preview)
+    is_button_text = ("قائمة الأوامر" in check_text) or ("لعب شطرنج" in check_text)
 
-    if message.Info.MessageSource.IsFromMe and not (is_button_click or is_button_reply):
+    if message.Info.MessageSource.IsFromMe and not (is_button_click or is_button_text):
         return
 
     chat_jid = message.Info.MessageSource.Chat
@@ -234,4 +234,4 @@ def on_message(client: NewClient, message: MessageEv):
 if __name__ == "__main__":
     load_plugins()
     client.connect()
-        
+                        
