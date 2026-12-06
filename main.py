@@ -224,3 +224,4 @@ load_plugins()
 if not os.path.exists(f"{config.SESSION_NAME}.db"):
     threading.Thread(target=request_pairing_code, daemon=True).start()
 client.connect()
+                
