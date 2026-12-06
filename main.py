@@ -31,12 +31,13 @@ import config
 
 client = NewClient(config.SESSION_NAME)
 commands = {}
+loaded_modules = []
 
-# بادئات الأرقام الوهمية الشائعة (أمريكا، بريطانيا، بولندا، لاتفيا، أذربيجان، روسيا، إلخ)
 FAKE_PREFIXES = ("1", "44", "48", "371", "994", "7", "380", "62", "84", "91", "234")
 
 def load_plugins():
     commands.clear()
+    loaded_modules.clear()
     plugins_dir = "plugins"
     if not os.path.exists(plugins_dir):
         os.makedirs(plugins_dir)
@@ -48,6 +49,7 @@ def load_plugins():
                 spec = importlib.util.spec_from_file_location(filename[:-3], filepath)
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
+                loaded_modules.append(module)
 
                 if hasattr(module, "COMMANDS") and hasattr(module, "execute"):
                     for cmd in module.COMMANDS:
@@ -77,7 +79,6 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
         group_id = str(event.JID.User)
         settings = get_group_settings(group_id)
 
-        # 1. طرد الأرقام الوهمية فور دخولها المجموعة إذا كانت الحماية مفعلة
         if settings.get("منع_وهمي", False):
             for user in event.Join:
                 if user.Server == "s.whatsapp.net" and user.User.startswith(FAKE_PREFIXES):
@@ -88,7 +89,6 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
                         pass
                     return
 
-        # 2. الترحيب التلقائي بالأعضاء المسموح بهم
         if settings.get("الترحيب", True):
             for user in event.Join:
                 welcome_msg = (
@@ -118,7 +118,6 @@ def on_message(client: NewClient, message: MessageEv):
     sender_jid = message.Info.MessageSource.Sender
     msg_id = message.Info.ID
 
-    # استخراج النص العادي بأمان
     msg_text = ""
     if message.Message.conversation:
         msg_text = message.Message.conversation
@@ -130,8 +129,10 @@ def on_message(client: NewClient, message: MessageEv):
         msg_text = message.Message.videoMessage.caption
 
     msg_text = (msg_text or "").strip()
+    if not msg_text:
+        return
 
-    # نظام الحماية الفوري في المجموعات
+    # فحص إعدادات المجموعة والحماية
     if message.Info.MessageSource.IsGroup:
         group_id = str(chat_jid.User)
         sender_id = sender_jid.User
@@ -144,9 +145,7 @@ def on_message(client: NewClient, message: MessageEv):
             if not (is_owner and msg_text.startswith(f"{config.PREFIX}تفعيل")):
                 return
 
-        # تطبيق الحماية على غير المطورين
         if not is_owner:
-            # أ) منع إرسال جهات الاتصال (جهة اتصال واحدة أو عدة جهات)
             if settings.get("منع_جهات", False):
                 if message.Message.HasField("contactMessage") or message.Message.HasField("contactsArrayMessage"):
                     try:
@@ -156,9 +155,7 @@ def on_message(client: NewClient, message: MessageEv):
                         pass
                     return
 
-            # ب) منع كتابة أو إرسال أرقام وهمية في الدردشة
-            if settings.get("منع_وهمي", False) and msg_text:
-                # البحث عن أرقام تبدأ بـ + أو 00 متبوعة ببادئات دولية وهمية
+            if settings.get("منع_وهمي", False):
                 found_numbers = re.findall(r'(?:\+|00)(\d{7,15})', msg_text.replace(" ", ""))
                 if any(num.startswith(FAKE_PREFIXES) for num in found_numbers):
                     try:
@@ -168,12 +165,8 @@ def on_message(client: NewClient, message: MessageEv):
                         pass
                     return
 
-            # ج) منع الروابط الضارة وروابط المجموعات والقنوات
-            if settings.get("مضاد_الروابط", False) and msg_text:
-                bad_patterns = [
-                    "http://", "https://", "www.", "https://whatsapp.com",
-                    "https://whatsapp.com", "t.me/", "bit.ly/", "https://tinyurl.com"
-                ]
+            if settings.get("مضاد_الروابط", False):
+                bad_patterns = ["http://", "https://", "www.", "https://whatsapp.com", "https://whatsapp.com", "t.me/", "bit.ly/", "https://tinyurl.com"]
                 if any(pattern in msg_text.lower() for pattern in bad_patterns):
                     try:
                         client.revoke_message(chat_jid, sender_jid, msg_id)
@@ -182,7 +175,17 @@ def on_message(client: NewClient, message: MessageEv):
                         pass
                     return
 
-    if not msg_text or not msg_text.startswith(config.PREFIX):
+    # 1. تمرير الرسالة أولاً لأي إضافة تحتوي على check_answer (نفس النسخة المحملة!)
+    for mod in loaded_modules:
+        if hasattr(mod, "check_answer"):
+            try:
+                if mod.check_answer(client, message, msg_text):
+                    return
+            except Exception as e:
+                print(f"⚠️ خطأ في فحص الإجابة: {e}", flush=True)
+
+    # 2. تنفيذ الأوامر التي تبدأ بالبادئة (.)
+    if not msg_text.startswith(config.PREFIX):
         return
 
     args = msg_text[len(config.PREFIX):].split()
@@ -210,4 +213,4 @@ def on_message(client: NewClient, message: MessageEv):
 if __name__ == "__main__":
     load_plugins()
     client.connect()
-        
+                    
