@@ -4,6 +4,14 @@ import config
 
 SETTINGS_FILE = "group_settings.json"
 
+# قائمة المطورين المسموح لهم بالتحكم الكامل
+ALLOWED_OWNERS = [
+    config.OWNER_NUMBER,  # رقمك الأساسي
+    "212710330160",       # رقم البوت/المطور
+    "212773132676",       # رقم المطور الثاني
+    "92337753616410"      # الـ ID المخفي (LID) للمطور الثاني داخل المجموعات
+]
+
 # تحميل الإعدادات المحفوظة
 def load_settings():
     if os.path.exists(SETTINGS_FILE):
@@ -30,16 +38,25 @@ FEATURES = {
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     sender_jid = message.Info.MessageSource.Sender
-    raw_text = (message.Message.conversation or message.Message.extendedTextMessage.text or "").strip()
-    cmd = raw_text[len(config.PREFIX):].split()[0].lower()
+
+    # استخراج النص بأمان تام
+    raw_text = ""
+    if message.Message.conversation:
+        raw_text = message.Message.conversation
+    elif message.Message.HasField("extendedTextMessage"):
+        raw_text = message.Message.extendedTextMessage.text
+
+    raw_text = raw_text.strip()
+    cmd = raw_text[len(config.PREFIX):].split()[0].lower() if raw_text.startswith(config.PREFIX) else ""
 
     if not message.Info.MessageSource.IsGroup:
         client.send_message(chat_jid, "*❌ أوامر التشغيل والتعطيل تعمل داخل المجموعات فقط.*")
         return
 
-    # التحقق من أن المستخدم هو المطور
-    if sender_jid.User != config.OWNER_NUMBER:
-        client.send_message(chat_jid, "*❌ هذا الأمر مخصص للمطور فقط.*")
+    # التحقق من أن المستخدم موجود ضمن قائمة المطورين
+    owners_list = set(ALLOWED_OWNERS + getattr(config, "OWNERS", []))
+    if sender_jid.User not in owners_list:
+        client.send_message(chat_jid, "*❌ هذا الأمر مخصص للمطورين فقط.*")
         return
 
     group_id = str(chat_jid.User)
@@ -100,4 +117,4 @@ def execute(client, message, args):
         save_settings(data)
         status_word = "تشغيل ✅" if not current else "إيقاف ❌"
         client.send_message(chat_jid, f"*⚙️ تم {status_word} ({cmd}) بنجاح.*")
-  
+        
