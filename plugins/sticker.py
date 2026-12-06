@@ -79,3 +79,4 @@ def execute(client, message, args):
     finally:
         if os.path.exists(temp_webp):
             os.remove(temp_webp)
+            
