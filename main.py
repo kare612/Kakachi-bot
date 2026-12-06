@@ -26,7 +26,7 @@ import time
 import threading
 import importlib.util
 from neonize.client import NewClient
-from neonize.events import MessageEv, ConnectedEv, PairStatusEv, GroupInfoEv
+from neonize.events import MessageEv, ConnectedEv, PairStatusEv, GroupInfoEv, QREv
 from neonize.utils.enum import ParticipantChange
 import config
 
@@ -77,6 +77,11 @@ def get_group_settings(group_id):
         except Exception:
             return {}
     return {}
+
+# تعطيل طباعة رمز QR تماماً في الكونسول
+@client.event(QREv)
+def on_qr(_: NewClient, __: QREv):
+    pass
 
 @client.event(ConnectedEv)
 def on_connected(_: NewClient, __: ConnectedEv):
@@ -214,7 +219,6 @@ def on_message(client: NewClient, message: MessageEv):
                         pass
                     return
 
-    # تنفيذ الأوامر
     if msg_text.startswith(config.PREFIX):
         parts = msg_text[len(config.PREFIX):].strip().split()
         if not parts:
@@ -228,25 +232,20 @@ def on_message(client: NewClient, message: MessageEv):
             except Exception as e:
                 print(f"❌ خطأ أثناء تنفيذ الأمر {cmd_name}: {e}", flush=True)
 
-def request_pair_code(phone_number):
-    # الانتظار 3 ثوانٍ حتى يبدأ الاتصال ويتم تهيئة العميل
+def pair_worker(phone_number):
     time.sleep(3)
-    # التحقق من عدم وجود جلسة مسجلة مسبقاً لتجنب طلب الكود عند إعادة التشغيل
-    if not os.path.exists(config.SESSION_NAME):
-        try:
+    try:
+        if not client.is_logged_in:
             print(f"📲 جاري طلب كود الربط للرقم: {phone_number} ...", flush=True)
             code = client.PairPhone(phone_number, show_push_notification=True)
-            print(f"\n🔑 كود الربط الخاص بك هو: {code}\n", flush=True)
-        except Exception as e:
-            print(f"❌ فشل طلب كود الربط: {e}", flush=True)
+            print(f"\n==========================================", flush=True)
+            print(f"🔑 كود الربط الخاص بك هو: {code}", flush=True)
+            print(f"==========================================\n", flush=True)
+    except Exception as e:
+        print(f"❌ خطأ في طلب الكود: {e}", flush=True)
 
 if __name__ == "__main__":
     load_plugins()
     phone_to_pair = getattr(config, "PAIR_NUMBER", getattr(config, "OWNER_NUMBER", "212710330160"))
-    
-    # تشغيل طلب كود الربط في مسار منفصل بالتوازي مع بدء الاتصال
-    threading.Thread(target=request_pair_code, args=(phone_to_pair,), daemon=True).start()
-    
-    # بدء الاتصال بالواتساب
+    threading.Thread(target=pair_worker, args=(phone_to_pair,), daemon=True).start()
     client.connect()
-    
