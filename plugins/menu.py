@@ -9,7 +9,7 @@ from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
 
 COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
 # الرابط المباشر الأصلي للصورة بأعلى جودة
-MENU_IMAGE_URL = "https://i.ibb.co/1GYFXwFf/IMG-20261203-WA0016.jpg""
+MENU_IMAGE_URL = "https://i.ibb.co/1GYFXwFf/WA0016.jpg"
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
