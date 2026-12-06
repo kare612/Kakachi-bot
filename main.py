@@ -119,12 +119,14 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
 
 @client.event(MessageEv)
 def on_message(client: NewClient, message: MessageEv):
-    button_texts = ["📜 قائمة الأوامر", "♟️ لعب شطرنج"]
+    raw_preview = ""
+    if message.Message.conversation:
+        raw_preview = message.Message.conversation
+    elif message.Message.HasField("extendedTextMessage"):
+        raw_preview = message.Message.extendedTextMessage.text
+
     is_button_click = message.Message.HasField("interactiveResponseMessage")
-    is_button_reply = (
-        message.Message.HasField("extendedTextMessage") and
-        message.Message.extendedTextMessage.text.strip() in button_texts
-    )
+    is_button_reply = ("قائمة الأوامر" in raw_preview) or ("لعب شطرنج" in raw_preview)
 
     if message.Info.MessageSource.IsFromMe and not (is_button_click or is_button_reply):
         return
@@ -159,12 +161,10 @@ def on_message(client: NewClient, message: MessageEv):
 
     msg_text = (msg_text or "").strip()
 
-    button_map = {
-        "📜 قائمة الأوامر": f"{config.PREFIX}menu btn_all_cmds",
-        "♟️ لعب شطرنج": f"{config.PREFIX}شطرنج"
-    }
-    if msg_text in button_map:
-        msg_text = button_map[msg_text]
+    if "قائمة الأوامر" in msg_text:
+        msg_text = f"{config.PREFIX}menu btn_all_cmds"
+    elif "لعب شطرنج" in msg_text:
+        msg_text = f"{config.PREFIX}شطرنج"
 
     if not msg_text:
         return
@@ -234,3 +234,4 @@ def on_message(client: NewClient, message: MessageEv):
 if __name__ == "__main__":
     load_plugins()
     client.connect()
+        
