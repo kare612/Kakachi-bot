@@ -1,28 +1,10 @@
-import sys
-import types
-import filetype
+import sys, types, filetype, os, re, json, time, threading, importlib.util
 
 dummy_magic = types.ModuleType("magic")
-def from_buffer(buf, mime=False):
-    kind = filetype.guess(buf)
-    if kind:
-        return kind.mime if mime else kind.extension
-    return "application/octet-stream" if mime else "data"
-
-def from_file(filename, mime=False):
-    kind = filetype.guess(filename)
-    if kind:
-        return kind.mime if mime else kind.extension
-    return "application/octet-stream" if mime else "data"
-
-dummy_magic.from_buffer = from_buffer
-dummy_magic.from_file = from_file
+dummy_magic.from_buffer = lambda buf, mime=False: (filetype.guess(buf).mime if mime else filetype.guess(buf).extension) if filetype.guess(buf) else ("application/octet-stream" if mime else "data")
+dummy_magic.from_file = lambda fn, mime=False: (filetype.guess(fn).mime if mime else filetype.guess(fn).extension) if filetype.guess(fn) else ("application/octet-stream" if mime else "data")
 sys.modules["magic"] = dummy_magic
 
-import os
-import re
-import json
-import importlib.util
 from neonize.client import NewClient
 from neonize.events import MessageEv, ConnectedEv, PairStatusEv, GroupInfoEv
 from neonize.utils.enum import ParticipantChange
@@ -231,12 +213,14 @@ def on_message(client: NewClient, message: MessageEv):
         except Exception as e:
             print(f"❌ خطأ في الأمر {command_name}: {e}", flush=True)
 
-if __name__ == "__main__":
-    load_plugins()
-    if not os.path.exists(f"{config.SESSION_NAME}.db"):
-        phone_to_pair = "212710330160"
-        print(f"📲 جاري طلب كود الربط للرقم: {phone_to_pair} ...", flush=True)
-        client.connect(pairphone=phone_to_pair)
-    else:
-        client.connect()
-    
+def request_pairing_code():
+    time.sleep(3)
+    phone_to_pair = "212710330160"
+    print(f"📲 جاري طلب كود الربط للرقم: {phone_to_pair} ...", flush=True)
+    code = client.PairPhone(phone_to_pair, show_push_notification=True)
+    print(f"🔑 كود الربط الخاص بك هو: {code}", flush=True)
+
+load_plugins()
+if not os.path.exists(f"{config.SESSION_NAME}.db"):
+    threading.Thread(target=request_pairing_code, daemon=True).start()
+client.connect()
