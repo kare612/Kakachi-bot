@@ -1,17 +1,26 @@
-import json
+import urllib.parse
 import config
-from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
-    Message,
-    InteractiveMessage,
-    ContextInfo
-)
 
-COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
+COMMANDS = ["menu", "اوامر", "الاوامر", "help", "الكل", "all"]
 MENU_IMAGE_URL = "https://i.ibb.co/1GYFXwFf/IMG-20261203-WA0016.jpg"
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     p = config.PREFIX
+    bot_num = "212710330160"
+
+    # توليد روابط تضغط عليها فتفتح الأمر مباشرة (بديل الأزرار الحقيقية)
+    link_cmds = f"https://wa.me{bot_num}?text={urllib.parse.quote(p + 'الكل')}"
+    link_owner = f"https://wa.me{bot_num}?text={urllib.parse.quote(p + 'مطور')}"
+
+    # استخراج النص لمعرفة هل طلب المستخدم القائمة الكاملة
+    raw_text = ""
+    if message.Message.conversation:
+        raw_text = message.Message.conversation
+    elif message.Message.HasField("extendedTextMessage"):
+        raw_text = message.Message.extendedTextMessage.text
+
+    clean_cmd = raw_text.replace(p, "").strip().lower()
 
     full_menu = f"""*╔══════════════════════════╗*
 *║   ⚡ 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡   ║*
@@ -58,58 +67,41 @@ def execute(client, message, args):
 *┏━━━『 🎮 الألعاب والترفيه 』━━━┓*
 *┃ ◈ {p}كت | {p}صراحة | {p}تحدي*
 *┃ ◈ {p}سؤال | {p}لغز | {p}حظ | {p}نسبة_الحب*
-*┗━━━━━━━━━━━━━━━━━━━━━━━┛*"""
+*┗━━━━━━━━━━━━━━━━━━━━━━━┛*
 
-    # عند الضغط على زر المطور
-    if args and args[0] == "btn_owner":
-        client.send_message(chat_jid, f"*👑 مطور البوت:* @{config.OWNER_NUMBER}\n*⚡ اسم البوت:* {config.BOT_NAME}")
+*⚡ 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡*"""
+
+    # إذا ضغط على زر (اوامر💫) أو أرسل .الكل يعرض له القائمة الكاملة
+    if clean_cmd in ["الكل", "all"]:
+        client.send_message(chat_jid, full_menu)
         return
 
-    # عند الضغط على زر الأوامر الكاملة
-    if args and args[0] == "btn_all_cmds":
-        try:
-            client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
-        except Exception:
-            client.send_message(chat_jid, full_menu)
-        return
+    # الواجهة الرئيسية المزخرفة بأزرار الروابط السريعة تحت الصورة
+    button_style_menu = f"""*╔══════════════════════════╗*
+*║   ⚡ 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡   ║*
+*╚══════════════════════════╝*
 
-    # الرسالة الترحيبية الأولى بالأزرار التفاعلية
-    welcome_caption = (
-        f"*👋 أهلاً بك في {config.BOT_NAME}*\n\n"
-        f"*اختر من الأزرار بالأسفل لعرض قائمة الأوامر أو معلومات المطور:* 👇"
-    )
+*👋 أهلاً بك في بوت دوحة المطور!*
+*اضغط على أحد الأزرار بالأسفل للتنقل السريع:* 👇
+
+*╭─────────────────────╮*
+*│   🔘 اوامر💫         │*
+*╰─────────────────────╯*
+👉 {link_cmds}
+
+*╭─────────────────────╮*
+*│   🔘 مطور 🌺         │*
+*╰─────────────────────╯*
+👉 {link_owner}
+
+*💡 أو اكتب ({p}الكل) لعرض جميع الأوامر مباشرة هنا.*"""
 
     try:
-        # تجهيز الأزرار التفاعلية (NativeFlow)
-        buttons = [
-            {
-                "name": "quick_reply",
-                "buttonParamsJson": json.dumps({
-                    "display_text": "📜 قائمة الأوامر",
-                    "id": "btn_all_cmds"
-                })
-            },
-            {
-                "name": "quick_reply",
-                "buttonParamsJson": json.dumps({
-                    "display_text": "👑 المطور",
-                    "id": "btn_owner"
-                })
-            }
-        ]
-
-        interactive_msg = InteractiveMessage(
-            body=InteractiveMessage.Body(text=welcome_caption),
-            footer=InteractiveMessage.Footer(text="⚡ 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡"),
-            nativeFlowMessage=InteractiveMessage.NativeFlowMessage(
-                buttons=buttons
-            )
+        client.send_image(
+            chat_jid,
+            MENU_IMAGE_URL,
+            caption=button_style_menu
         )
-        client.send_message(chat_jid, Message(interactiveMessage=interactive_msg))
     except Exception:
-        # في حال حظر واتساب للأزرار على الحساب، يرسل الصورة والقائمة مباشرة
-        try:
-            client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
-        except Exception:
-            client.send_message(chat_jid, full_menu)
-            
+        client.send_message(chat_jid, button_style_menu)
+        
