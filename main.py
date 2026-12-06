@@ -2,7 +2,7 @@ import sys
 import types
 import filetype
 
-# ⚠️ يجب أن يبقى هذا الجزء في أول الملف دائماً لتجاوز نقص libmagic
+# تجاوز نقص مكتبة libmagic في الاستضافة تلقائياً
 dummy_magic = types.ModuleType("magic")
 def from_buffer(buf, mime=False):
     kind = filetype.guess(buf)
@@ -71,6 +71,7 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
     if event.Join:
         group_id = str(event.JID.User)
         settings = get_group_settings(group_id)
+        # الترحيب مفعل افتراضياً ما لم يتم تعطيله بأمر .تعطيل الترحيب
         if settings.get("الترحيب", True):
             for user in event.Join:
                 welcome_msg = (
@@ -78,15 +79,27 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
                     f"*║   👋 أهلاً وسهلاً بك!   ║*\n"
                     f"*╚══════════════════════╝*\n\n"
                     f"*🌟 نورت المجموعة يا @{user.User}*\n"
-                    f"*⚡ نتمنى لك وقتاً ممتعاً معنا في {config.BOT_NAME}*"
+                    f"*📜 التزم بالقوانين واستمتع معنا*\n"
+                    f"*⚡ {config.BOT_NAME}*"
                 )
-                client.send_message(event.JID, welcome_msg)
+                try:
+                    # جلب رابط صورة بروفايل العضو الجديد
+                    pp_info = client.get_profile_picture(user)
+                    pp_url = pp_info.URL if (pp_info and getattr(pp_info, "URL", "")) else config.MENU_IMAGE
+                    client.send_image(event.JID, pp_url, caption=welcome_msg)
+                except Exception:
+                    # في حال خصوصية صورة العضو، يرسل صورة البوت مع رسالة الترحيب
+                    try:
+                        client.send_image(event.JID, config.MENU_IMAGE, caption=welcome_msg)
+                    except Exception:
+                        client.send_message(event.JID, welcome_msg)
 
 @client.event(MessageEv)
 def on_message(client: NewClient, message: MessageEv):
     if message.Info.MessageSource.IsFromMe:
         return
 
+    # استخراج ضغطة الزر التفاعلي بأمان
     btn_id = ""
     try:
         if message.Message.HasField("interactiveResponseMessage"):
@@ -97,6 +110,7 @@ def on_message(client: NewClient, message: MessageEv):
     except Exception:
         pass
 
+    # استخراج النص العادي بأمان
     msg_text = btn_id
     if not msg_text:
         if message.Message.conversation:
@@ -114,16 +128,20 @@ def on_message(client: NewClient, message: MessageEv):
     if not msg_text:
         return
 
+    # فحص إعدادات المجموعة وصلاحيات المطورين
     if message.Info.MessageSource.IsGroup:
         group_id = str(message.Info.MessageSource.Chat.User)
         sender_id = message.Info.MessageSource.Sender.User
         settings = get_group_settings(group_id)
 
+        owners_list = set(getattr(config, "OWNERS", []) + [config.OWNER_NUMBER, "212710330160", "212773132676", "92337753616410"])
+        is_owner = sender_id in owners_list
+
         if not settings.get("البوت", True):
-            if not (sender_id == config.OWNER_NUMBER and msg_text.startswith(f"{config.PREFIX}تفعيل")):
+            if not (is_owner and msg_text.startswith(f"{config.PREFIX}تفعيل")):
                 return
 
-        if settings.get("مضاد_الروابط", False) and sender_id != config.OWNER_NUMBER:
+        if settings.get("مضاد_الروابط", False) and not is_owner:
             if any(link in msg_text.lower() for link in ["http://", "https://", "https://whatsapp.com"]):
                 try:
                     client.revoke_message(message.Info.MessageSource.Chat, message.Info.MessageSource.Sender, message.Info.ID)
@@ -169,4 +187,4 @@ def on_message(client: NewClient, message: MessageEv):
 if __name__ == "__main__":
     load_plugins()
     client.connect()
-    
+          
