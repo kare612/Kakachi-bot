@@ -2,35 +2,40 @@ import random
 import urllib.request
 import config
 
-COMMANDS = ["تحدي", "لغز_صورة", "اعلام", "فواكه", "شخصية", "تخطي"]
+COMMANDS = ["تحدي", "لغز_صورة", "اعلام", "تخطي"]
 
 ACTIVE_CHALLENGES = {}
 SCORES = {}
 
-# روابط صور مباشرة وصحيحة 100%
-CHALLENGES_DATA = [
-    # أعلام الدول
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "المغرب"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "السعودية"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "الجزائر"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "مصر"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "فلسطين"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "اليابان"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "البرازيل"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "فرنسا"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "اسبانيا"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "تركيا"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "تونس"},
-    {"type": "علم دولة 🌍", "url": "https://flagcdn.com", "answer": "العراق"},
+# بناء روابط الأعلام بصيغة 256x192 الواضحة برمجياً لضمان عدم نقص الرابط
+BASE = "https://flagcdn.com/256x192/"
 
-    # فواكه وحيوانات
-    {"type": "فاكهة 🍎", "url": "https://unsplash.com", "answer": "تفاح"},
-    {"type": "فاكهة 🍌", "url": "https://unsplash.com", "answer": "موز"},
-    {"type": "فاكهة 🍉", "url": "https://unsplash.com", "answer": "بطيخ"},
-    {"type": "فاكهة 🍓", "url": "https://unsplash.com", "answer": "فراولة"},
-    {"type": "حيوان 🦁", "url": "https://unsplash.com", "answer": "اسد"},
-    {"type": "حيوان 🐘", "url": "https://unsplash.com", "answer": "فيل"},
-    {"type": "حيوان 🦊", "url": "https://unsplash.com", "answer": "ثعلب"}
+COUNTRIES = [
+    ("ua", "اوكرانيا"),
+    ("ma", "المغرب"),
+    ("sa", "السعودية"),
+    ("dz", "الجزائر"),
+    ("eg", "مصر"),
+    ("ps", "فلسطين"),
+    ("jp", "اليابان"),
+    ("br", "البرازيل"),
+    ("fr", "فرنسا"),
+    ("es", "اسبانيا"),
+    ("tr", "تركيا"),
+    ("tn", "تونس"),
+    ("iq", "العراق"),
+    ("de", "المانيا"),
+    ("it", "ايطاليا"),
+    ("ar", "الارجنتين"),
+    ("kr", "كوريا الجنوبية"),
+    ("qa", "قطر"),
+    ("ae", "الامارات"),
+    ("pt", "البرتغال")
+]
+
+CHALLENGES_DATA = [
+    {"type": "علم دولة 🌍", "url": f"{BASE}{code}.png", "answer": name}
+    for code, name in COUNTRIES
 ]
 
 def normalize_arabic(text):
@@ -67,22 +72,21 @@ def execute(client, message, args):
 
     caption = (
         f"*╔══════════════════════╗*\n"
-        f"*║   🎮 تحدي الصور 🎮   ║*\n"
+        f"*║   🎮 تحدي الأعلام 🎮   ║*\n"
         f"*╚══════════════════════╝*\n\n"
         f"*📌 النوع:* {challenge['type']}\n"
-        f"*❓ ما اسم الشيء الموجود في الصورة؟*\n\n"
+        f"*❓ ما اسم الدولة صاحبة هذا العلم؟*\n\n"
         f"*⚡ أسرع شخص يكتب الإجابة يفوز!*\n"
         f"*💡 للتخطي اكتب:* `{p}تخطي`"
     )
 
     try:
-        # تحميل الصورة مع User-Agent لتفادي حظر الخوادم
         req = urllib.request.Request(challenge["url"], headers={'User-Agent': 'Mozilla/5.0'})
         img_bytes = urllib.request.urlopen(req, timeout=10).read()
         client.send_image(chat_jid, img_bytes, caption=caption)
     except Exception as e:
         print(f"❌ خطأ في صورة التحدي: {e}", flush=True)
-        client.send_message(chat_jid, f"*⚠️ تعذر تحميل الصورة، حاول مرة أخرى بأمر {p}تحدي*")
+        client.send_message(chat_jid, f"*⚠️ تعذر تحميل الصورة:* `{e}`")
 
 def check_answer(client, message, msg_text):
     chat_jid = message.Info.MessageSource.Chat
@@ -110,4 +114,4 @@ def check_answer(client, message, msg_text):
         client.send_message(chat_jid, win_msg)
         return True
     return False
-        
+    
