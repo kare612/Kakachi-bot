@@ -119,25 +119,27 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
 
 @client.event(MessageEv)
 def on_message(client: NewClient, message: MessageEv):
-    # فحص محتوى الرسالة الخام لالتقاط ضغطات الأزرار من أي نوع رسالة أو رقم
     raw_proto_str = str(message.Message)
     is_btn_cmds = ("قائمة الأوامر" in raw_proto_str) or ("btn_all_cmds" in raw_proto_str)
     is_btn_chess = ("لعب شطرنج" in raw_proto_str)
 
-    # تجاهل رسائل البوت نفسها إلا إذا كانت ضغطة زر
-    if message.Info.MessageSource.IsFromMe and not (is_btn_cmds or is_btn_chess):
-        return
+    # السماح بتشغيل الأوامر وضغطات الأزرار حتى لو أُرسلت من نفس رقم البوت
+    if message.Info.MessageSource.IsFromMe:
+        # منع البوت من الرد على رسائله التلقائية (تجنب التكرار اللانهائي)
+        if any(mark in raw_proto_str for mark in ["𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓", "نـداء جـمـاعـي", "POWERED BY DOUHA"]):
+            return
 
     chat_jid = message.Info.MessageSource.Chat
     sender_jid = message.Info.MessageSource.Sender
     msg_id = message.Info.ID
 
-    # تجاهل الرسائل القادمة من معرفات محظورة
-    sender_str = f"{sender_jid.User}@{sender_jid.Server}"
-    chat_str = f"{chat_jid.User}@{chat_jid.Server}"
-    banned_jids = get_banned_jids()
-    if sender_str in banned_jids or chat_str in banned_jids:
-        return
+    # تجاهل الرسائل القادمة من معرفات محظورة (ما لم تكن من نفس رقم البوت)
+    if not message.Info.MessageSource.IsFromMe:
+        sender_str = f"{sender_jid.User}@{sender_jid.Server}"
+        chat_str = f"{chat_jid.User}@{chat_jid.Server}"
+        banned_jids = get_banned_jids()
+        if sender_str in banned_jids or chat_str in banned_jids:
+            return
 
     # تنفيذ أمر الزر مباشرة بمجرد الضغط عليه
     if is_btn_cmds:
@@ -177,7 +179,7 @@ def on_message(client: NewClient, message: MessageEv):
         settings = get_group_settings(group_id)
 
         owners_list = set(getattr(config, "OWNERS", []) + [config.OWNER_NUMBER, "212710330160", "212773132676", "92337753616410"])
-        is_owner = sender_id in owners_list
+        is_owner = (sender_id in owners_list) or message.Info.MessageSource.IsFromMe
 
         if not settings.get("البوت", True):
             if not (is_owner and msg_text.startswith(f"{config.PREFIX}تفعيل")):
@@ -238,4 +240,4 @@ def on_message(client: NewClient, message: MessageEv):
 if __name__ == "__main__":
     load_plugins()
     client.connect()
-                    
+            
