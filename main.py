@@ -227,24 +227,11 @@ def on_message(client: NewClient, message: MessageEv):
 
     if command_name in commands:
         try:
-            client.send_reaction(chat_jid, sender_jid, msg_id, "⏳")
-        except Exception:
-            pass
-
-        try:
             commands[command_name](client, message, args[1:])
-            try:
-                client.send_reaction(chat_jid, sender_jid, msg_id, "✅")
-            except Exception:
-                pass
         except Exception as e:
             print(f"❌ خطأ في الأمر {command_name}: {e}", flush=True)
-            try:
-                client.send_reaction(chat_jid, sender_jid, msg_id, "❌")
-            except Exception:
-                pass
 
 if __name__ == "__main__":
     load_plugins()
     client.connect()
-    
+                    
