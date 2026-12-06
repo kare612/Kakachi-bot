@@ -7,7 +7,6 @@ COMMANDS = ["ملصق", "sticker", "s", "لصورة", "toimg"]
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
-    bot_name = getattr(config, "BOT_NAME", "𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓")
     prefix = getattr(config, "PREFIX", ".")
 
     raw_text = ""
@@ -68,12 +67,8 @@ def execute(client, message, args):
         canvas.paste(img, offset)
         canvas.save(temp_webp, "WEBP", quality=80)
 
-        client.send_sticker(
-            chat_jid,
-            temp_webp,
-            packname=bot_name,
-            author=bot_name
-        )
+        # إرسال الملصق مباشرة بدون معامل author لتفادي الخطأ
+        client.send_sticker(chat_jid, temp_webp)
 
     except Exception as e:
         print(f"❌ خطأ في أمر ملصق: {e}", flush=True)
@@ -81,4 +76,4 @@ def execute(client, message, args):
     finally:
         if os.path.exists(temp_webp):
             os.remove(temp_webp)
-    
+        
