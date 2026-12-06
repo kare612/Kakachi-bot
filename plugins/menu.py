@@ -8,7 +8,10 @@ from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
 )
 
 COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
-MENU_IMAGE_URL = "https://i.ibb.co/itsmerimmdesu-4026964553872668532.jpg"
+MENU_IMAGE_URL = (
+    "https://ibb.co"
+    "itsmerimmdesu-4026964553872668532.jpg"
+)
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
@@ -45,14 +48,9 @@ def execute(client, message, args):
     ]
     full_menu = "\n".join(lines)
 
-    if args:
-        if args[0] == "btn_all_cmds":
-            client.send_message(chat_jid, full_menu)
-            return
-        elif args[0] == "btn_chess":
-            from plugins import chess_game
-            chess_game.execute(client, message, [])
-            return
+    if args and args[0] == "btn_all_cmds":
+        client.send_message(chat_jid, full_menu)
+        return
 
     try:
         built_msg = client.build_image_message(MENU_IMAGE_URL)
@@ -62,8 +60,8 @@ def execute(client, message, args):
         btn2 = ButtonClass(name="quick_reply")
 
         param_field = "buttonParamsJSON" if hasattr(btn1, "buttonParamsJSON") else "button_params_json"
-        setattr(btn1, param_field, json.dumps({"display_text": "📜 قائمة الأوامر", "id": f"{p}menu btn_all_cmds"}))
-        setattr(btn2, param_field, json.dumps({"display_text": "♟️ لعب شطرنج", "id": f"{p}شطرنج"}))
+        setattr(btn1, param_field, json.dumps({"display_text": "📜 قائمة الأوامر", "id": "btn_all_cmds"}))
+        setattr(btn2, param_field, json.dumps({"display_text": "♟️ لعب شطرنج", "id": "btn_chess"}))
 
         body_text = "\"𝐿𝑒 𝑠𝑖𝑙𝑒𝑛𝑐𝑒 𝑒𝑠𝑡 𝑙'𝑎𝑟𝑚𝑒 𝑑𝑒𝑠 𝑓𝑜𝑟𝑡𝑠...\"\n*« لَـيْـسَ كُـلُّ سُـكُـوتٍ ضَـعْـفـاً، فَـفِـي الـصَّـمْـتِ هَـيْـبَـةُ الـمُـلُـوكِ »*"
 
@@ -102,4 +100,4 @@ def execute(client, message, args):
             client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
         except Exception:
             client.send_message(chat_jid, full_menu)
-            
+        
