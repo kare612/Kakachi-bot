@@ -1,5 +1,4 @@
 import json
-import urllib.request
 import config
 from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
     Message,
@@ -8,7 +7,7 @@ from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
 )
 
 COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
-MENU_IMAGE_URL = "https://i.ibb.co/1GYFXwFf/IMG-20261203-WA0016.jpg"
+MENU_IMAGE_URL = "https://ibb.co"
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
@@ -42,7 +41,6 @@ def execute(client, message, args):
 
 *✦ ─── ❖ 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐃𝐎𝐔𝐇𝐀 ❖ ─── ✦*"""
 
-    # التفاعل عند الضغط على الأزرار
     if args:
         if args[0] == "btn_all_cmds":
             client.send_message(chat_jid, full_menu)
@@ -53,8 +51,8 @@ def execute(client, message, args):
             return
 
     try:
-        # بناء كائن ImageMessage مباشرة بالطريقة الرسمية لـ neonize
-        img_msg = client.build_image_message(MENU_IMAGE_URL)
+        # استخراج كائن imageMessage من داخل رسالة الصورة المبنية
+        built_msg = client.build_image_message(MENU_IMAGE_URL)
 
         ButtonClass = InteractiveMessage.NativeFlowMessage.NativeFlowButton
         btn1 = ButtonClass(name="quick_reply")
@@ -68,7 +66,7 @@ def execute(client, message, args):
             header=InteractiveMessage.Header(
                 title="⚡ 𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓 ⚡",
                 hasMediaAttachment=True,
-                imageMessage=img_msg
+                imageMessage=built_msg.imageMessage
             ),
             body=InteractiveMessage.Body(
                 text='*"𝐿𝑒 𝑠𝑖𝑙𝑒𝑛𝑐𝑒 𝑒𝑠𝑡 𝑙\'𝑎𝑟𝑚𝑒 𝑑𝑒𝑠 𝑓𝑜𝑟𝑡𝑠..."*\n*« لَـيْـسَ كُـلُّ سُـكُـوتٍ ضَـعْـفـاً، فَـفِـي الـصَّـمْـتِ هَـيْـبَـةُ الـمُـلُـوكِ »*'
@@ -93,4 +91,4 @@ def execute(client, message, args):
             client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
         except Exception:
             client.send_message(chat_jid, full_menu)
-    
+            
