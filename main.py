@@ -22,6 +22,8 @@ sys.modules["magic"] = dummy_magic
 import os
 import re
 import json
+import time
+import threading
 import importlib.util
 from neonize.client import NewClient
 from neonize.events import MessageEv, ConnectedEv, PairStatusEv, GroupInfoEv
@@ -69,8 +71,11 @@ def load_plugins():
 
 def get_group_settings(group_id):
     if os.path.exists("group_settings.json"):
-        with open("group_settings.json", "r", encoding="utf-8") as f:
-            return json.load(f).get(str(group_id), {})
+        try:
+            with open("group_settings.json", "r", encoding="utf-8") as f:
+                return json.load(f).get(str(group_id), {})
+        except Exception:
+            return {}
     return {}
 
 @client.event(ConnectedEv)
@@ -200,41 +205,48 @@ def on_message(client: NewClient, message: MessageEv):
                     return
 
             if settings.get("مضاد_الروابط", False):
-                bad_patterns = ["http://", "https://", "www.", "https://whatsapp.com", "wa.me/", "t.me/", "bit.ly/", "tinyurl.com"]
+                bad_patterns = ["http://", "https://", "www.", "whatsapp.com", "wa.me/", "t.me/", "bit.ly/", "tinyurl.com"]
                 if any(pattern in msg_text.lower() for pattern in bad_patterns):
                     try:
                         client.revoke_message(chat_jid, sender_jid, msg_id)
-                        client.send_message(chat_jid, f"*⚠️ ممنوع إرسال الروابط في هذه المجموعة يا @{sender_id}!*")
+                        client.send_message(chat_jid, f"*⚠️ ممنوع إرسال الروابط في المجموعة يا @{sender_id}!*")
                     except Exception:
                         pass
                     return
 
-    for mod in loaded_modules:
-        if hasattr(mod, "check_answer"):
+    # تنفيذ الأوامر
+    if msg_text.startswith(config.PREFIX):
+        parts = msg_text[len(config.PREFIX):].strip().split()
+        if not parts:
+            return
+        cmd_name = parts[0].lower()
+        args = parts[1:]
+
+        if cmd_name in commands:
             try:
-                if mod.check_answer(client, message, msg_text):
-                    return
+                commands[cmd_name](client, message, args)
             except Exception as e:
-                print(f"⚠️ خطأ في فحص الإجابة: {e}", flush=True)
+                print(f"❌ خطأ أثناء تنفيذ الأمر {cmd_name}: {e}", flush=True)
 
-    if not msg_text.startswith(config.PREFIX):
-        return
-
-    args = msg_text[len(config.PREFIX):].split()
-    command_name = args[0].lower() if args else ""
-
-    if command_name in commands:
+def request_pair_code(phone_number):
+    # الانتظار 3 ثوانٍ حتى يبدأ الاتصال ويتم تهيئة العميل
+    time.sleep(3)
+    # التحقق من عدم وجود جلسة مسجلة مسبقاً لتجنب طلب الكود عند إعادة التشغيل
+    if not os.path.exists(config.SESSION_NAME):
         try:
-            commands[command_name](client, message, args[1:])
+            print(f"📲 جاري طلب كود الربط للرقم: {phone_number} ...", flush=True)
+            code = client.PairPhone(phone_number, show_push_notification=True)
+            print(f"\n🔑 كود الربط الخاص بك هو: {code}\n", flush=True)
         except Exception as e:
-            print(f"❌ خطأ في الأمر {command_name}: {e}", flush=True)
+            print(f"❌ فشل طلب كود الربط: {e}", flush=True)
 
 if __name__ == "__main__":
     load_plugins()
-    if not os.path.exists(f"{config.SESSION_NAME}.db"):
-        phone_to_pair = "212710330160"
-        print(f"📲 جاري طلب كود الربط للرقم: {phone_to_pair} ...", flush=True)
-        client.PairPhone(phone_to_pair, show_push_notification=True)
-    else:
-        client.connect()
-                        
+    phone_to_pair = getattr(config, "PAIR_NUMBER", getattr(config, "OWNER_NUMBER", "212710330160"))
+    
+    # تشغيل طلب كود الربط في مسار منفصل بالتوازي مع بدء الاتصال
+    threading.Thread(target=request_pair_code, args=(phone_to_pair,), daemon=True).start()
+    
+    # بدء الاتصال بالواتساب
+    client.connect()
+    
