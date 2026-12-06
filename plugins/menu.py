@@ -8,7 +8,7 @@ from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
 )
 
 COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
-MENU_IMAGE_URL = "https://i.ibb.co/kssnGsnh/itsmerimmdesu-4026964553872668532.jpg"
+MENU_IMAGE_URL = "https://i.ibb.co/itsmerimmdesu-4026964553872668532.jpg"
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
