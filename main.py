@@ -119,28 +119,43 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
 
 @client.event(MessageEv)
 def on_message(client: NewClient, message: MessageEv):
-    check_text = ""
-    if message.Message.conversation:
-        check_text = message.Message.conversation
-    elif message.Message.HasField("extendedTextMessage"):
-        check_text = message.Message.extendedTextMessage.text
+    # فحص محتوى الرسالة الخام لالتقاط ضغطات الأزرار من أي نوع رسالة أو رقم
+    raw_proto_str = str(message.Message)
+    is_btn_cmds = ("قائمة الأوامر" in raw_proto_str) or ("btn_all_cmds" in raw_proto_str)
+    is_btn_chess = ("لعب شطرنج" in raw_proto_str)
 
-    is_button_click = message.Message.HasField("interactiveResponseMessage")
-    is_button_text = ("قائمة الأوامر" in check_text) or ("لعب شطرنج" in check_text)
-
-    if message.Info.MessageSource.IsFromMe and not (is_button_click or is_button_text):
+    # تجاهل رسائل البوت نفسها إلا إذا كانت ضغطة زر
+    if message.Info.MessageSource.IsFromMe and not (is_btn_cmds or is_btn_chess):
         return
 
     chat_jid = message.Info.MessageSource.Chat
     sender_jid = message.Info.MessageSource.Sender
     msg_id = message.Info.ID
 
+    # تجاهل الرسائل القادمة من معرفات محظورة
     sender_str = f"{sender_jid.User}@{sender_jid.Server}"
     chat_str = f"{chat_jid.User}@{chat_jid.Server}"
     banned_jids = get_banned_jids()
     if sender_str in banned_jids or chat_str in banned_jids:
         return
 
+    # تنفيذ أمر الزر مباشرة بمجرد الضغط عليه
+    if is_btn_cmds:
+        if "menu" in commands:
+            try:
+                commands["menu"](client, message, ["btn_all_cmds"])
+            except Exception as e:
+                print(f"❌ خطأ في زر القائمة: {e}", flush=True)
+        return
+    elif is_btn_chess:
+        if "شطرنج" in commands:
+            try:
+                commands["شطرنج"](client, message, [])
+            except Exception as e:
+                print(f"❌ خطأ في زر الشطرنج: {e}", flush=True)
+        return
+
+    # استخراج النص للرسائل العادية
     msg_text = ""
     if message.Message.conversation:
         msg_text = message.Message.conversation
@@ -150,25 +165,12 @@ def on_message(client: NewClient, message: MessageEv):
         msg_text = message.Message.imageMessage.caption
     elif message.Message.HasField("videoMessage"):
         msg_text = message.Message.videoMessage.caption
-    elif is_button_click:
-        try:
-            native_res = message.Message.interactiveResponseMessage.nativeFlowResponseMessage
-            params_str = getattr(native_res, "paramsJson", "") or getattr(native_res, "params_json", "")
-            if params_str:
-                msg_text = json.loads(params_str).get("id", "")
-        except Exception as e:
-            print(f"⚠️ خطأ في قراءة الزر: {e}", flush=True)
 
     msg_text = (msg_text or "").strip()
-
-    if "قائمة الأوامر" in msg_text:
-        msg_text = f"{config.PREFIX}menu btn_all_cmds"
-    elif "لعب شطرنج" in msg_text:
-        msg_text = f"{config.PREFIX}شطرنج"
-
     if not msg_text:
         return
 
+    # فحص إعدادات الحماية في المجموعات
     if message.Info.MessageSource.IsGroup:
         group_id = str(chat_jid.User)
         sender_id = sender_jid.User
@@ -211,6 +213,7 @@ def on_message(client: NewClient, message: MessageEv):
                         pass
                     return
 
+    # فحص إجابات الألعاب التفاعلية
     for mod in loaded_modules:
         if hasattr(mod, "check_answer"):
             try:
@@ -219,6 +222,7 @@ def on_message(client: NewClient, message: MessageEv):
             except Exception as e:
                 print(f"⚠️ خطأ في فحص الإجابة: {e}", flush=True)
 
+    # تنفيذ الأوامر التي تبدأ بالبادئة
     if not msg_text.startswith(config.PREFIX):
         return
 
@@ -234,4 +238,4 @@ def on_message(client: NewClient, message: MessageEv):
 if __name__ == "__main__":
     load_plugins()
     client.connect()
-                        
+                    
