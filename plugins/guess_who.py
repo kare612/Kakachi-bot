@@ -1,8 +1,11 @@
+import io
 import os
+import math
+import wave
 import json
+import struct
 import random
-import urllib.request
-import urllib.parse
+from PIL import Image, ImageDraw, ImageFont
 import config
 
 COMMANDS = ["من_هو", "شخصية", "وجه", "صوت_من", "تخطي_شخصية"]
@@ -23,39 +26,135 @@ def save_scores(scores):
     with open(SCORES_FILE, "w", encoding="utf-8") as f:
         json.dump(scores, f, ensure_ascii=False, indent=2)
 
-# النطاق الصحيح لواجهة Wikipedia API الرسمية
-WIKI_API = "https://wikipedia.org"
-TTS_API = "https://google.com"
-
-FACES_DATA = [
-    {"wiki": "Cristiano_Ronaldo", "hint": "لاعب كرة قدم برتغالي أسطوري ⚽", "answers": ["كريستيانو", "رونالدو", "كريستيانو رونالدو"]},
-    {"wiki": "Lionel_Messi", "hint": "لاعب كرة قدم أرجنتيني بطل العالم ⚽", "answers": ["ميسي", "ليونيل ميسي"]},
-    {"wiki": "Achraf_Hakimi", "hint": "نجم المنتخب المغربي وباريس سان جيرمان 🇲🇦", "answers": ["حكيمي", "اشرف حكيمي"]},
-    {"wiki": "Albert_Einstein", "hint": "عالم فيزياء صاحب نظرية النسبية 🧠", "answers": ["اينشتاين", "البرت اينشتاين"]},
-    {"wiki": "Elon_Musk", "hint": "مؤسس شركة تسلا ومنصة إكس 🚀", "answers": ["ايلون ماسك", "ماسك"]},
-    {"wiki": "Bill_Gates", "hint": "مؤسس شركة مايكروسوفت 💻", "answers": ["بيل غيتس", "بيل جيتس"]},
-    {"wiki": "Kylian_Mbappé", "hint": "مهاجم فرنسي سريع ونجم ريال مدريد ⚽", "answers": ["مبابي", "كيليان مبابي"]},
-    {"wiki": "Neymar", "hint": "نجم كرة قدم برازيلي مهاري 🇧🇷", "answers": ["نيمار"]},
-    {"wiki": "Mohamed_Salah", "hint": "نجم المنتخب المصري وليفربول 🇪🇬", "answers": ["محمد صلاح", "صلاح"]},
-    {"wiki": "Nikola_Tesla", "hint": "مخترع التيار المتردد والكهرباء اللاسلكية ⚡", "answers": ["نيكولا تسلا", "تسلا"]}
+# قاعدة بيانات ألغاز الشخصيات (تُصنع صورها برمجياً محلياً بدون أي روابط!)
+CHARACTERS_DATA = [
+    {
+        "code": "CR7",
+        "bg": (20, 30, 60),
+        "accent": (255, 215, 0),
+        "hint": "أسطورة كرة القدم البرتغالية، الهداف التاريخي لدوري الأبطال ورقمه الشهير 7 ⚽🇵🇹",
+        "answers": ["كريستيانو", "رونالدو", "كريستيانو رونالدو"]
+    },
+    {
+        "code": "LM10",
+        "bg": (15, 50, 90),
+        "accent": (100, 200, 255),
+        "hint": "البرغوث الأرجنتيني، بطل كأس العالم 2022 وصاحب 8 كرات ذهبية ⚽🇦🇷",
+        "answers": ["ميسي", "ليونيل ميسي"]
+    },
+    {
+        "code": "HAKIMI 2",
+        "bg": (130, 15, 25),
+        "accent": (0, 160, 80),
+        "hint": "نجم المنتخب المغربي وأسرع ظهير أيمن في العالم، لاعب باريس سان جيرمان 🇲🇦⚽",
+        "answers": ["حكيمي", "اشرف حكيمي"]
+    },
+    {
+        "code": "E = mc²",
+        "bg": (35, 35, 45),
+        "accent": (240, 240, 240),
+        "hint": "عالم فيزياء ألماني عبقري، صاحب النظرية النسبية والشعر الأبيض المبعثر 🧠⚛️",
+        "answers": ["اينشتاين", "البرت اينشتاين"]
+    },
+    {
+        "code": "TESLA / X",
+        "bg": (10, 10, 15),
+        "accent": (230, 50, 50),
+        "hint": "أغنى رجل في العالم، مؤسس شركات تسلا وسبيس إكس ومالك منصة إكس 🚀",
+        "answers": ["ايلون ماسك", "ماسك"]
+    },
+    {
+        "code": "ONE PIECE",
+        "bg": (180, 40, 30),
+        "accent": (255, 220, 50),
+        "hint": "شخصية أنمي شهيرة يرتدي قبعة قش ويحلم بأن يصبح ملك القراصنة 👒🏴‍☠️",
+        "answers": ["لوفي", "مونكي دي لوفي"]
+    },
+    {
+        "code": "HOKAGE",
+        "bg": (220, 100, 10),
+        "accent": (255, 255, 255),
+        "hint": "نينجا من قرية الورق المخفية، شعره أصفر ويحب الرامن وحلمه أن يصبح الهوكاغي 🍥🦊",
+        "answers": ["ناروتو", "ناروتو اوزوماكي"]
+    },
+    {
+        "code": "MO SALAH",
+        "bg": (170, 10, 20),
+        "accent": (255, 215, 0),
+        "hint": "فخر العرب، جناح نادي ليفربول الإنجليزي وقائد منتخب مصر 🇪🇬⚽",
+        "answers": ["محمد صلاح", "صلاح"]
+    }
 ]
 
-VOICES_DATA = [
-    {"phrase": "أنا ملك الغابة وأزأر بصوت عالٍ فمن أكون؟", "hint": "حيوان مفترس 🦁", "answers": ["اسد", "الاسد"]},
-    {"phrase": "أنا أسرع كائن بري على وجه الأرض فمن أكون؟", "hint": "حيوان سريع 🐆", "answers": ["فهد", "الفهد"]},
-    {"phrase": "أنا أطير في الليل وأرى بالصدى فمن أكون؟", "hint": "كائن ليلي 🦇", "answers": ["خفاش", "الخفاش", "وطواط"]},
-    {"phrase": "أنا سفينة الصحراء وأتحمل العطش لأيام فمن أكون؟", "hint": "حيوان صحراوي 🐪", "answers": ["جمل", "الجمل", "ناقة"]}
+# قاعدة بيانات الألغاز الصوتية (تُولد موجاتها الصوتية برمجياً في بايثون بدون روابط!)
+AUDIO_PUZZLES = [
+    {"freq": 440, "pattern": "sos", "hint": "إشارة استغاثة عالمية شهيرة تتكون من 3 نبضات قصيرة، 3 طويلة، 3 قصيرة 🆘", "answers": ["sos", "استغاثه", "نجده"]},
+    {"freq": 800, "pattern": "heart", "hint": "صوت ينبض داخل صدر كل إنسان طوال حياته بمعدل 70 مرة في الدقيقة ❤️", "answers": ["قلب", "القلب", "نبض", "دقات القلب"]},
+    {"freq": 1000, "pattern": "alarm", "hint": "صوت حاد ومتكرر يوقظك من النوم في الصباح الباكر ⏰", "answers": ["منبه", "المنبه", "ساعه"]},
+    {"freq": 300, "pattern": "bell", "hint": "صوت يُقرع عند باب المنزل أو في المدرسة لبدء الحصة 🔔", "answers": ["جرس", "الجرس"]}
 ]
 
-def get_wiki_image(page_title):
-    api_url = WIKI_API + urllib.parse.quote(page_title)
-    req = urllib.request.Request(api_url, headers={"User-Agent": "DouhaWhatsAppBot/1.0 (contact@douhabot.com)"})
-    res = urllib.request.urlopen(req, timeout=10).read().decode("utf-8")
-    data = json.loads(res)
-    img_url = data.get("thumbnail", {}).get("source") or data.get("originalimage", {}).get("source")
-    
-    img_req = urllib.request.Request(img_url, headers={"User-Agent": "DouhaWhatsAppBot/1.0 (contact@douhabot.com)"})
-    return urllib.request.urlopen(img_req, timeout=10).read()
+def create_character_card(code_text, bg_color, accent_color):
+    # رسم بطاقة صورة 600x400 برمجياً داخل بايثون بدون الحاجة للإنترنت
+    img = Image.new("RGB", (600, 400), color=bg_color)
+    draw = ImageDraw.Draw(img)
+
+    # رسم إطار مزدوج
+    draw.rectangle([15, 15, 585, 385], outline=accent_color, width=5)
+    draw.rectangle([28, 28, 572, 372], outline=(255, 255, 255), width=2)
+
+    # رسم دائرة ظل الوجه في المنتصف
+    draw.ellipse([220, 60, 380, 220], fill=accent_color)
+    draw.ellipse([265, 95, 335, 165], fill=bg_color)
+    draw.pieslice([240, 175, 360, 250], 180, 360, fill=bg_color)
+
+    # كتابة الرمز السري للشخصية في الأسفل
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 44)
+    except Exception:
+        font = ImageFont.load_default()
+
+    bbox = draw.textbbox((0, 0), code_text, font=font)
+    text_w = bbox[2] - bbox[0]
+    draw.text(((600 - text_w) / 2, 275), code_text, fill=(255, 255, 255), font=font)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+def create_local_audio(pattern_type):
+    # توليد ملف صوتي WAV حقيقي في الذاكرة بدون أي روابط خارجية
+    sample_rate = 16000
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+
+        frames = bytearray()
+        if pattern_type == "sos":
+            durations = [0.15, 0.15, 0.15, 0.45, 0.45, 0.45, 0.15, 0.15, 0.15]
+            freq = 750
+        elif pattern_type == "heart":
+            durations = [0.12, 0.08, 0.12, 0.08, 0.12, 0.08]
+            freq = 140
+        elif pattern_type == "alarm":
+            durations = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+            freq = 1100
+        else:
+            durations = [0.6, 0.6]
+            freq = 520
+
+        for dur in durations:
+            for i in range(int(sample_rate * dur)):
+                val = int(16000 * math.sin(2 * math.pi * freq * (i / sample_rate)))
+                frames.extend(struct.pack("<h", val))
+            # صمت قصير بين النبضات
+            for _ in range(int(sample_rate * 0.15)):
+                frames.extend(struct.pack("<h", 0))
+
+        wf.writeframes(frames)
+    return buf.getvalue()
 
 def normalize_arabic(text):
     p = getattr(config, "PREFIX", ".")
@@ -87,40 +186,41 @@ def execute(client, message, args):
             client.send_message(chat_jid, "*⚠️ لا يوجد تحدي نشط حالياً.*")
         return
 
-    # 1. تحدي الصوت (.صوت_من)
+    # 1. تحدي الصوت المحلي (.صوت_من)
     if cmd == "صوت_من":
-        item = random.choice(VOICES_DATA)
+        item = random.choice(AUDIO_PUZZLES)
         ACTIVE_WHO[chat_id] = item
         try:
-            tts_url = f"{TTS_API}{urllib.parse.quote(item['phrase'])}&tl=ar&client=tw-ob"
-            req = urllib.request.Request(tts_url, headers={"User-Agent": "Mozilla/5.0"})
-            audio_bytes = urllib.request.urlopen(req, timeout=10).read()
-            client.send_audio(chat_jid, audio_bytes, ptt=True)
-            client.send_message(chat_jid, f"*🎧 استمع للبصمة الصوتية واكتب الإجابة!*\n*💡 تلميح:* {item['hint']}")
+            audio_bytes = create_local_audio(item["pattern"])
+            client.send_audio(chat_jid, audio_bytes)
+            msg = (
+                f"*🎧 تحدي الصوت واللغز 🎧*\n\n"
+                f"*💡 التلميح:* {item['hint']}\n"
+                f"*❓ ما هو الشيء المقصود؟ اكتب الإجابة مباشرة!*"
+            )
+            client.send_message(chat_jid, msg)
         except Exception as e:
-            print(f"❌ خطأ في الصوت: {e}", flush=True)
-            client.send_message(chat_jid, f"*⚠️ تعذر توليد الصوت:* `{e}`")
+            client.send_message(chat_jid, f"*⚠️ خطأ:* `{e}`")
         return
 
-    # 2. تحدي صورة الوجه (.من_هو)
-    item = random.choice(FACES_DATA)
+    # 2. تحدي الشخصية ببطاقة مرسومة محلياً (.من_هو)
+    item = random.choice(CHARACTERS_DATA)
     ACTIVE_WHO[chat_id] = item
 
     caption = (
         f"*╔══════════════════════╗*\n"
-        f"*║   🕵️ من صاحب الصورة؟  ║*\n"
+        f"*║   🕵️ من هي الشخصية؟   ║*\n"
         f"*╚══════════════════════╝*\n\n"
-        f"*💡 تلميح:* {item['hint']}\n"
+        f"*💡 التلميح:* {item['hint']}\n"
         f"*❓ اكتب اسم الشخصية مباشرة في الدردشة!*\n"
         f"*⏭️ للتخطي اكتب:* `{p}تخطي_شخصية`"
     )
 
     try:
-        img_bytes = get_wiki_image(item["wiki"])
+        img_bytes = create_character_card(item["code"], item["bg"], item["accent"])
         client.send_image(chat_jid, img_bytes, caption=caption)
     except Exception as e:
-        print(f"❌ خطأ في صورة الشخصية ({item['wiki']}): {e}", flush=True)
-        client.send_message(chat_jid, f"*⚠️ تعذر تحميل الصورة:* `{e}`")
+        client.send_message(chat_jid, f"*⚠️ خطأ:* `{e}`")
 
 def check_answer(client, message, msg_text):
     chat_jid = message.Info.MessageSource.Chat
