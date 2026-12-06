@@ -2,7 +2,6 @@ import sys
 import types
 import filetype
 
-# تجاوز نقص مكتبة libmagic في الاستضافة تلقائياً
 dummy_magic = types.ModuleType("magic")
 def from_buffer(buf, mime=False):
     kind = filetype.guess(buf)
@@ -120,7 +119,6 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
 
 @client.event(MessageEv)
 def on_message(client: NewClient, message: MessageEv):
-    # السماح للبوت بالرد على الأزرار حتى عند الضغط من نفس رقم البوت
     button_texts = ["📜 قائمة الأوامر", "♟️ لعب شطرنج"]
     is_button_click = message.Message.HasField("interactiveResponseMessage")
     is_button_reply = (
@@ -135,14 +133,12 @@ def on_message(client: NewClient, message: MessageEv):
     sender_jid = message.Info.MessageSource.Sender
     msg_id = message.Info.ID
 
-    # تجاهل الرسائل القادمة من معرفات (JID) محظورة
     sender_str = f"{sender_jid.User}@{sender_jid.Server}"
     chat_str = f"{chat_jid.User}@{chat_jid.Server}"
     banned_jids = get_banned_jids()
     if sender_str in banned_jids or chat_str in banned_jids:
         return
 
-    # استخراج النص من الرسائل العادية أو عند الضغط على الأزرار التفاعلية
     msg_text = ""
     if message.Message.conversation:
         msg_text = message.Message.conversation
@@ -163,7 +159,6 @@ def on_message(client: NewClient, message: MessageEv):
 
     msg_text = (msg_text or "").strip()
 
-    # تحويل نص الزر الظاهر إلى أمر برمجي مباشر
     button_map = {
         "📜 قائمة الأوامر": f"{config.PREFIX}menu btn_all_cmds",
         "♟️ لعب شطرنج": f"{config.PREFIX}شطرنج"
@@ -174,7 +169,6 @@ def on_message(client: NewClient, message: MessageEv):
     if not msg_text:
         return
 
-    # فحص إعدادات المجموعة والحماية
     if message.Info.MessageSource.IsGroup:
         group_id = str(chat_jid.User)
         sender_id = sender_jid.User
@@ -208,7 +202,7 @@ def on_message(client: NewClient, message: MessageEv):
                     return
 
             if settings.get("مضاد_الروابط", False):
-                bad_patterns = ["http://", "https://", "www.", "https://whatsapp.com", "https://whatsapp.com", "t.me/", "bit.ly/", "tinyurl.com"]
+                bad_patterns = ["http://", "https://", "www.", "https://whatsapp.com", "wa.me/", "t.me/", "bit.ly/", "tinyurl.com"]
                 if any(pattern in msg_text.lower() for pattern in bad_patterns):
                     try:
                         client.revoke_message(chat_jid, sender_jid, msg_id)
@@ -217,7 +211,6 @@ def on_message(client: NewClient, message: MessageEv):
                         pass
                     return
 
-    # 1. تمرير الرسالة أولاً لأي إضافة تحتوي على check_answer
     for mod in loaded_modules:
         if hasattr(mod, "check_answer"):
             try:
@@ -226,7 +219,6 @@ def on_message(client: NewClient, message: MessageEv):
             except Exception as e:
                 print(f"⚠️ خطأ في فحص الإجابة: {e}", flush=True)
 
-    # 2. تنفيذ الأوامر التي تبدأ بالبادئة (.)
     if not msg_text.startswith(config.PREFIX):
         return
 
@@ -250,4 +242,9 @@ def on_message(client: NewClient, message: MessageEv):
             try:
                 client.send_reaction(chat_jid, sender_jid, msg_id, "❌")
             except Exception:
-                    
+                pass
+
+if __name__ == "__main__":
+    load_plugins()
+    client.connect()
+    
