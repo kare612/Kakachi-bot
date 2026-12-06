@@ -1,4 +1,4 @@
-import sys, types, filetype, os, re, json, time, threading, importlib.util
+import sys, types, filetype, os, re, json, importlib.util
 
 dummy_magic = types.ModuleType("magic")
 dummy_magic.from_buffer = lambda buf, mime=False: (filetype.guess(buf).mime if mime else filetype.guess(buf).extension) if filetype.guess(buf) else ("application/octet-stream" if mime else "data")
@@ -56,7 +56,7 @@ def get_group_settings(group_id):
 
 @client.event(ConnectedEv)
 def on_connected(_: NewClient, __: ConnectedEv):
-    print(f"\n✅ {config.BOT_NAME} متصل وشغال الآن على الاستضافة!", flush=True)
+    print(f"\n✅ {config.BOT_NAME} متصل وشغال الآن وجاهز لاستقبال الأوامر!", flush=True)
 
 @client.event(PairStatusEv)
 def on_pair_status(_: NewClient, message: PairStatusEv):
@@ -108,6 +108,7 @@ def on_message(client: NewClient, message: MessageEv):
     is_btn_cmds = (clicked_id == "btn_all_cmds") or ("قائمة الأوامر" in raw_proto_str) or ("btn_all_cmds" in raw_proto_str)
     is_btn_chess = (clicked_id == "btn_chess") or ("لعب شطرنج" in raw_proto_str) or ("btn_chess" in raw_proto_str)
 
+    # منع البوت من الرد على رسائله التلقائية فقط
     if message.Info.MessageSource.IsFromMe and not clicked_id:
         if any(mark in raw_proto_str for mark in ["DOUHA BOT", "𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓", "نـداء جـمـاعـي", "POWERED BY DOUHA"]):
             return
@@ -152,6 +153,9 @@ def on_message(client: NewClient, message: MessageEv):
     msg_text = (msg_text or "").strip()
     if not msg_text:
         return
+
+    # طباعة أي رسالة نصية تصل للبوت في الكونسول للتأكيد
+    print(f"📩 [{sender_jid.User}]: {msg_text}", flush=True)
 
     if message.Info.MessageSource.IsGroup:
         group_id = str(chat_jid.User)
@@ -213,15 +217,5 @@ def on_message(client: NewClient, message: MessageEv):
         except Exception as e:
             print(f"❌ خطأ في الأمر {command_name}: {e}", flush=True)
 
-def request_pairing_code():
-    time.sleep(3)
-    phone_to_pair = "212710330160"
-    print(f"📲 جاري طلب كود الربط للرقم: {phone_to_pair} ...", flush=True)
-    code = client.PairPhone(phone_to_pair, show_push_notification=True)
-    print(f"🔑 كود الربط الخاص بك هو: {code}", flush=True)
-
 load_plugins()
-if not os.path.exists(f"{config.SESSION_NAME}.db"):
-    threading.Thread(target=request_pairing_code, daemon=True).start()
 client.connect()
-                
