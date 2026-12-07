@@ -83,6 +83,8 @@ def get_clicked_button_id(msg):
                 params_str = getattr(resp.nativeFlowResponseMessage, "paramsJson", "") or getattr(resp.nativeFlowResponseMessage, "params_json", "")
                 if params_str:
                     return json.loads(params_str).get("id", "")
+        if msg.HasField("listResponseMessage"):
+            return msg.listResponseMessage.singleSelectReply.selectedRowId
         if msg.HasField("templateButtonReplyMessage"):
             return getattr(msg.templateButtonReplyMessage, "selectedId", "") or getattr(msg.templateButtonReplyMessage, "selected_id", "")
         if msg.HasField("buttonsResponseMessage"):
@@ -101,28 +103,35 @@ def on_message(client: NewClient, message: MessageEv):
         raw_proto_str = str(msg_obj)
         clicked_id = get_clicked_button_id(msg_obj)
 
-        is_btn_cmds = (clicked_id == "btn_all_cmds") or ("قائمة الأوامر" in raw_proto_str) or ("btn_all_cmds" in raw_proto_str)
-        is_btn_chess = (clicked_id == "btn_chess") or ("لعب شطرنج" in raw_proto_str) or ("btn_chess" in raw_proto_str)
-
         if message.Info.MessageSource.IsFromMe and not clicked_id:
-            if any(mark in raw_proto_str for mark in ["DOUHA BOT", "𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓", "نـداء جـمـاعـي", "POWERED BY DOUHA"]):
+            if any(mark in raw_proto_str for mark in ["DOUHA BOT", "𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓", "نـداء جـمـاعـي", "POWERED BY DOUHA", "لوحة تحكم الشطرنج"]):
                 return
 
-        if is_btn_cmds:
+        if clicked_id:
+            if clicked_id == "btn_all_cmds":
+                if "menu" in commands:
+                    commands["menu"](client, message, ["btn_all_cmds"])
+                return
+            elif clicked_id == "btn_chess":
+                if "شطرنج" in commands:
+                    commands["شطرنج"](client, message, [])
+                return
+            elif clicked_id.startswith(config.PREFIX):
+                args = clicked_id[len(config.PREFIX):].split()
+                cmd_name = args[0].lower() if args else ""
+                if cmd_name in commands:
+                    commands[cmd_name](client, message, args[1:])
+                return
+
+        if "قائمة الأوامر" in raw_proto_str or "btn_all_cmds" in raw_proto_str:
             if "menu" in commands:
                 commands["menu"](client, message, ["btn_all_cmds"])
-            return
-
-        elif is_btn_chess:
-            if "شطرنج" in commands:
-                commands["شطرنج"](client, message, [])
             return
 
         chat_jid = message.Info.MessageSource.Chat
         sender_jid = message.Info.MessageSource.Sender
         msg_id = message.Info.ID
 
-        # 1. فحص منع جهات الاتصال أولاً (قبل فحص النص لأن جهة الاتصال لا تحتوي على نص)
         if message.Info.MessageSource.IsGroup:
             group_id = str(chat_jid.User)
             sender_id = sender_jid.User
@@ -139,7 +148,6 @@ def on_message(client: NewClient, message: MessageEv):
                         pass
                     return
 
-        # 2. استخراج النص وفحص بقية الحماية والأوامر
         msg_text = ""
         if msg_obj.conversation:
             msg_text = msg_obj.conversation
