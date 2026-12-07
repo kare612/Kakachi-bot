@@ -60,8 +60,9 @@ def on_message(client: NewClient, message: MessageEv):
         m_uci = re.search(r'نقل\s+([a-h][1-8][a-h][1-8][q]?)', raw_str)
         if m_uci and "نقل" in commands: commands["نقل"](client, message, [m_uci.group(1)]); return
 
-        m_arrow = re.search(r'([A-H][1-8])\s*➔\s*([A-H][1-8])', raw_str)
-        if m_arrow and "نقل" in commands: commands["نقل"](client, message, [(m_arrow.group(1) + m_arrow.group(2)).lower()]); return
+        if "تحريك:" in raw_str or "اضغط لنقل القطعة" in raw_str:
+            sqs = re.findall(r'\b([A-H][1-8])\b', raw_str)
+            if len(sqs) >= 2 and "نقل" in commands: commands["نقل"](client, message, [(sqs[0] + sqs[1]).lower()]); return
 
         if message.Info.MessageSource.IsFromMe:
             if any(k in raw_str for k in ["DOUHA BOT", "𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓", "نـداء جـمـاعـي", "POWERED BY DOUHA", "لوحة تحكم الشطرنج"]): return
@@ -110,3 +111,4 @@ def on_message(client: NewClient, message: MessageEv):
 
 load_plugins()
 client.connect()
+        
