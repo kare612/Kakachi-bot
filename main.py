@@ -118,6 +118,28 @@ def on_message(client: NewClient, message: MessageEv):
                 commands["شطرنج"](client, message, [])
             return
 
+        chat_jid = message.Info.MessageSource.Chat
+        sender_jid = message.Info.MessageSource.Sender
+        msg_id = message.Info.ID
+
+        # 1. فحص منع جهات الاتصال أولاً (قبل فحص النص لأن جهة الاتصال لا تحتوي على نص)
+        if message.Info.MessageSource.IsGroup:
+            group_id = str(chat_jid.User)
+            sender_id = sender_jid.User
+            settings = get_group_settings(group_id)
+            owners_list = set(getattr(config, "OWNERS", []) + [config.OWNER_NUMBER, "212710330160", "212773132676", "92337753616410"])
+            is_owner = (sender_id in owners_list) or message.Info.MessageSource.IsFromMe
+
+            if not is_owner and settings.get("منع_جهات", False):
+                if msg_obj.HasField("contactMessage") or msg_obj.HasField("contactsArrayMessage"):
+                    try:
+                        client.revoke_message(chat_jid, sender_jid, msg_id)
+                        client.send_message(chat_jid, f"*⚠️ ممنوع إرسال جهات الاتصال في المجموعة يا @{sender_id}!*")
+                    except Exception:
+                        pass
+                    return
+
+        # 2. استخراج النص وفحص بقية الحماية والأوامر
         msg_text = ""
         if msg_obj.conversation:
             msg_text = msg_obj.conversation
@@ -132,10 +154,6 @@ def on_message(client: NewClient, message: MessageEv):
         if not msg_text:
             return
 
-        chat_jid = message.Info.MessageSource.Chat
-        sender_jid = message.Info.MessageSource.Sender
-        msg_id = message.Info.ID
-
         if message.Info.MessageSource.IsGroup:
             group_id = str(chat_jid.User)
             sender_id = sender_jid.User
@@ -148,14 +166,6 @@ def on_message(client: NewClient, message: MessageEv):
                     return
 
             if not is_owner:
-                if settings.get("منع_جهات", False) and (msg_obj.HasField("contactMessage") or msg_obj.HasField("contactsArrayMessage")):
-                    try:
-                        client.revoke_message(chat_jid, sender_jid, msg_id)
-                        client.send_message(chat_jid, f"*⚠️ ممنوع إرسال جهات الاتصال في المجموعة يا @{sender_id}!*")
-                    except Exception:
-                        pass
-                    return
-
                 if settings.get("منع_وهمي", False):
                     found_numbers = re.findall(r'(?:\+|00)(\d{7,15})', msg_text.replace(" ", ""))
                     if any(num.startswith(FAKE_PREFIXES) for num in found_numbers):
@@ -193,4 +203,3 @@ def on_message(client: NewClient, message: MessageEv):
 
 load_plugins()
 client.connect()
-        
