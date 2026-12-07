@@ -17,13 +17,14 @@ COMMANDS = [
     "حماية_شاملة", "منع_جهات", "منع_وهمي", "منع_روابط", "منع_شتائم", "منع_سبام", "حالة_الحماية"
 ]
 
-# قائمة الكلمات الممنوعة
 BAD_WORDS = ["كلب", "حمار", "غبي", "حيوان", "تافه", "زبالة", "كس", "زب", "عرص", "شرموط", "قحبة", "منيك", "ابن الكلب"]
 
-# إعدادات السبام (5 رسائل خلال 6 ثوانٍ)
+# سجل تتبع السبام (السرعة + تكرار نفس الرسالة)
 spam_tracker = {}
-SPAM_LIMIT = 5
-SPAM_WINDOW = 6
+last_msg_tracker = {}
+
+SPAM_LIMIT = 4      # يبدأ الحذف من الرسالة الرابعة المتتالية
+SPAM_WINDOW = 8     # خلال 8 ثوانٍ
 
 def load_settings():
     if os.path.exists(SETTINGS_FILE):
@@ -86,7 +87,7 @@ def execute(client, message, args):
             f"*• منع الروابط الضارة:* {st_links}\n"
             f"*• منع الشتائم:* {st_bad}\n"
             f"*• منع السبام والتكرار:* {st_spam}\n\n"
-            f"*💡 لتفعيل أو إيقاف الكل دفعة واحدة أرسل:* `{p}حماية_شاملة`"
+            f"*💡 لتفعيل أو إيقاف الكل دفعة واحدة أرسل:* {p}حماية_شاملة"
         )
         client.send_message(chat_jid, msg)
         return
@@ -103,13 +104,12 @@ def execute(client, message, args):
         client.send_message(chat_jid, f"*🛡️ تم {word} (جهات الاتصال + الوهمي + الروابط + الشتائم + السبام)!*")
         return
 
-    # تبديل حالة كل ميزة عند كتابة أمرها
     key_map = {
         "منع_جهات": ("منع_جهات", "منع إرسال جهات الاتصال"),
         "منع_وهمي": ("منع_وهمي", "منع الأرقام الوهمية"),
         "منع_روابط": ("مضاد_الروابط", "منع الروابط غير الجيدة"),
         "منع_شتائم": ("منع_شتائم", "منع الشتائم والألفاظ البذيئة"),
-        "منع_سبام": ("منع_سبام", "منع السبام والتكرار السريع")
+        "منع_سبام": ("منع_سبام", "منع السبام والتكرار المزعج")
     }
 
     if cmd in key_map:
@@ -120,7 +120,6 @@ def execute(client, message, args):
         state_txt = "تفعيل ✅" if new_val else "تعطيل ❌"
         client.send_message(chat_jid, f"*🛡️ تم {state_txt} ميزة ({label}) بنجاح!*")
 
-# دالة الفحص التلقائي للشتائم والسبام (تستدعيها الحلقة الرئيسية تلقائياً)
 def check_answer(client, message, msg_text):
     if not message.Info.MessageSource.IsGroup:
         return False
@@ -137,24 +136,39 @@ def check_answer(client, message, msg_text):
     group_id = str(chat_jid.User)
     settings = load_settings().get(group_id, {})
 
-    # 1. فحص السبام
+    # 1. فحص السبام الشامل (نصوص، ملصقات، صور، صوتيات، أو تكرار نفس الرسالة)
     if settings.get("منع_سبام", False):
         now = time.time()
         key = (group_id, str(sender_jid.User))
+        
+        # فحص الإرسال المتتالي السريع لأي نوع رسالة
         timestamps = [t for t in spam_tracker.get(key, []) if now - t < SPAM_WINDOW]
         timestamps.append(now)
         spam_tracker[key] = timestamps
-        if len(timestamps) >= SPAM_LIMIT:
+
+        # فحص تكرار نفس النص 3 مرات ورا بعض حتى لو ببطء
+        is_duplicate_spam = False
+        if msg_text:
+            prev_text, repeat_count = last_msg_tracker.get(key, ("", 0))
+            if msg_text.strip() == prev_text:
+                repeat_count += 1
+            else:
+                repeat_count = 1
+            last_msg_tracker[key] = (msg_text.strip(), repeat_count)
+            if repeat_count >= 3:
+                is_duplicate_spam = True
+
+        if len(timestamps) >= SPAM_LIMIT or is_duplicate_spam:
             try:
                 client.revoke_message(chat_jid, sender_jid, msg_id)
-                if len(timestamps) == SPAM_LIMIT:
-                    client.send_message(chat_jid, f"*⚠️ ممنوع السبام والتكرار السريع يا @{sender_jid.User}!*")
+                if len(timestamps) == SPAM_LIMIT or (is_duplicate_spam and repeat_count == 3):
+                    client.send_message(chat_jid, f"*⚠️ ممنوع السبام وإرسال الرسائل المزعجة المتتالية يا @{sender_jid.User}!*")
             except Exception:
                 pass
             return True
 
     # 2. فحص الشتائم
-    if settings.get("منع_شتائم", False):
+    if msg_text and settings.get("منع_شتائم", False):
         clean_text = re.sub(r'[^\w\s]', '', msg_text.lower())
         if any(word in clean_text.split() or word in msg_text.lower() for word in BAD_WORDS):
             try:
@@ -165,4 +179,4 @@ def check_answer(client, message, msg_text):
             return True
 
     return False
-    
+        
