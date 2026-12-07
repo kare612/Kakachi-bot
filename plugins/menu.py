@@ -1,4 +1,7 @@
+import io
 import json
+import requests
+from PIL import Image
 import config
 from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
     Message,
@@ -11,6 +14,15 @@ COMMANDS = ["menu", "اوامر", "الاوامر", "help"]
 MENU_IMAGE_URL = "https://i.ibb.co/4ZmRnWyF/"
     "IMG-20261206-WA0419.jpg"
 
+def get_valid_image_bytes(url):
+    headers = {"User-Agent": "Mozilla/5.0"}
+    resp = requests.get(url, headers=headers, timeout=15)
+    resp.raise_for_status()
+    img = Image.open(io.BytesIO(resp.content)).convert("RGB")
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
+
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     p = getattr(config, "PREFIX", ".")
@@ -22,49 +34,70 @@ def execute(client, message, args):
         "*« لَـيْـسَ كُـلُّ سُـكُـوتٍ ضَـعْـفـاً، فَـفِـي الـصَّـمْـتِ هَـيْـبَـةُ الـمُـلُـوكِ »*",
         "",
         "*◈ ──『 👑 قـسـم الـمـطـور 』── ◈*",
-        f"• `{p}مطور` | `{p}بنج` | `{p}السيرفر`",
-        f"• `{p}حظر_ايدي` | `{p}فك_حظر` | `{p}قائمة_الحظر`",
-        f"• `{p}ايدي_جروب` | `{p}معلومات_رابط`",
+        f"• `{p}مطور`",
+        f"• `{p}بنج`",
+        f"• `{p}السيرفر`",
+        f"• `{p}حظر_ايدي`",
+        f"• `{p}فك_حظر`",
+        f"• `{p}قائمة_الحظر`",
+        f"• `{p}ايدي_جروب`",
+        f"• `{p}معلومات_رابط`",
         "",
         "*◈ ──『 🛡️ الـحـمـايـة والإدارة 』── ◈*",
-        f"• `{p}حماية_شاملة` | `{p}حالة_الحماية`",
-        f"• `{p}تفعيل` | `{p}تعطيل` | `{p}ترحيب`",
-        f"• `{p}منع_روابط` | `{p}منع_جهات` | `{p}منع_وهمي`",
-        f"• `{p}طرد` | `{p}طرد_الكل` | `{p}ترقية` | `{p}تخفيض`",
+        f"• `{p}حماية_شاملة`",
+        f"• `{p}حالة_الحماية`",
+        f"• `{p}تفعيل`",
+        f"• `{p}تعطيل`",
+        f"• `{p}ترحيب`",
+        f"• `{p}منع_روابط`",
+        f"• `{p}منع_جهات`",
+        f"• `{p}منع_وهمي`",
+        f"• `{p}طرد`",
+        f"• `{p}طرد_الكل`",
+        f"• `{p}ترقية`",
+        f"• `{p}تخفيض`",
+        f"• `{p}منشن_الكل`",
+        f"• `{p}مخفي`",
         "",
         "*◈ ──『 🎮 قـسـم الألـعـاب 』── ◈*",
-        f"• `{p}شطرنج` | `{p}تحدي` | `{p}من_هو`",
-        f"• `{p}صوت_من` | `{p}نقاطي` | `{p}ترتيب`",
+        f"• `{p}شطرنج`",
+        f"• `{p}تحدي`",
+        f"• `{p}من_هو`",
+        f"• `{p}صوت_من`",
+        f"• `{p}نقاطي`",
+        f"• `{p}ترتيب`",
         "",
         "*◈ ──『 🎨 الـمـلـصـقـات والـوسـائـط 』── ◈*",
-        f"• `{p}ملصق` | `{p}لصورة` | `{p}دائري` | `{p}ايدي`",
+        f"• `{p}ملصق`",
+        f"• `{p}لصورة`",
+        f"• `{p}دائري`",
+        f"• `{p}ايدي`",
         "",
         "*◈ ──『 🧠 الـذكـاء والـتـحـمـيـل 』── ◈*",
-        f"• `{p}ذكاء` | `{p}فيديو` | `{p}صوت` | `{p}قران`",
+        f"• `{p}ذكاء`",
+        f"• `{p}فيديو`",
+        f"• `{p}صوت`",
+        f"• `{p}قران`",
         "",
         "*✦ ─── ❖ 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐃𝐎𝐔𝐇𝐀 ❖ ─── ✦*"
     ]
     full_menu = "\n".join(lines)
 
-    if args:
-        if args[0] == "btn_all_cmds":
-            client.send_message(chat_jid, full_menu)
-            return
-        elif args[0] == "btn_chess":
-            from plugins import chess_game
-            chess_game.execute(client, message, [])
-            return
+    if args and args[0] == "btn_all_cmds":
+        client.send_message(chat_jid, full_menu)
+        return
 
     try:
-        built_msg = client.build_image_message(MENU_IMAGE_URL)
+        img_bytes = get_valid_image_bytes(MENU_IMAGE_URL)
+        built_msg = client.build_image_message(img_bytes)
 
         ButtonClass = InteractiveMessage.NativeFlowMessage.NativeFlowButton
         btn1 = ButtonClass(name="quick_reply")
         btn2 = ButtonClass(name="quick_reply")
 
         param_field = "buttonParamsJSON" if hasattr(btn1, "buttonParamsJSON") else "button_params_json"
-        setattr(btn1, param_field, json.dumps({"display_text": "📜 قائمة الأوامر", "id": f"{p}menu btn_all_cmds"}))
-        setattr(btn2, param_field, json.dumps({"display_text": "♟️ لعب شطرنج", "id": f"{p}شطرنج"}))
+        setattr(btn1, param_field, json.dumps({"display_text": "📜 قائمة الأوامر", "id": "btn_all_cmds"}))
+        setattr(btn2, param_field, json.dumps({"display_text": "♟️ لعب شطرنج", "id": "btn_chess"}))
 
         body_text = "\"𝐿𝑒 𝑠𝑖𝑙𝑒𝑛𝑐𝑒 𝑒𝑠𝑡 𝑙'𝑎𝑟𝑚𝑒 𝑑𝑒𝑠 𝑓𝑜𝑟𝑡𝑠...\"\n*« لَـيْـسَ كُـلُّ سُـكُـوتٍ ضَـعْـفـاً، فَـفِـي الـصَّـمْـتِ هَـيْـبَـةُ الـمُـلُـوكِ »*"
 
@@ -99,8 +132,5 @@ def execute(client, message, args):
 
     except Exception as e:
         print(f"⚠️ تعذر إرسال الأزرار: {e}", flush=True)
-        try:
-            client.send_image(chat_jid, MENU_IMAGE_URL, caption=full_menu)
-        except Exception:
-            client.send_message(chat_jid, full_menu)
-    
+        client.send_message(chat_jid, full_menu)
+        
