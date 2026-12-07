@@ -1,4 +1,4 @@
-import sys, types, filetype, os, json, importlib.util
+import sys, types, filetype, os, re, json, importlib.util
 
 dummy_magic = types.ModuleType("magic")
 dummy_magic.from_buffer = lambda buf, mime=False: (filetype.guess(buf).mime if mime else filetype.guess(buf).extension) if filetype.guess(buf) else ("application/octet-stream" if mime else "data")
@@ -6,12 +6,14 @@ dummy_magic.from_file = lambda fn, mime=False: (filetype.guess(fn).mime if mime 
 sys.modules["magic"] = dummy_magic
 
 from neonize.client import NewClient
-from neonize.events import MessageEv, ConnectedEv, PairStatusEv
+from neonize.events import MessageEv, ConnectedEv, PairStatusEv, GroupInfoEv
+from neonize.utils.enum import ParticipantChange
 import config
 
 client = NewClient(config.SESSION_NAME)
 commands = {}
 loaded_modules = []
+FAKE_PREFIXES = ("1", "44", "48", "371", "994", "7", "380", "62", "84", "91", "234")
 
 def load_plugins():
     commands.clear()
@@ -34,6 +36,15 @@ def load_plugins():
                 print(f"⚠️ خطأ في تحميل {filename}: {e}", flush=True)
     print(f"📊 تم تحميل {len(commands)} أمر بنجاح.", flush=True)
 
+def get_group_settings(group_id):
+    if os.path.exists("group_settings.json"):
+        try:
+            with open("group_settings.json", "r", encoding="utf-8") as f:
+                return json.load(f).get(str(group_id), {})
+        except Exception:
+            return {}
+    return {}
+
 @client.event(ConnectedEv)
 def on_connected(_: NewClient, __: ConnectedEv):
     print(f"\n✅ {config.BOT_NAME} متصل وشغال الآن!", flush=True)
@@ -41,6 +52,28 @@ def on_connected(_: NewClient, __: ConnectedEv):
 @client.event(PairStatusEv)
 def on_pair_status(_: NewClient, message: PairStatusEv):
     print(f"🔗 تم ربط الرقم {message.ID.User} بنجاح!", flush=True)
+
+@client.event(GroupInfoEv)
+def on_group_update(client: NewClient, event: GroupInfoEv):
+    if event.Join:
+        group_id = str(event.JID.User)
+        settings = get_group_settings(group_id)
+        if settings.get("منع_وهمي", False):
+            for user in event.Join:
+                if user.Server == "s.whatsapp.net" and user.User.startswith(FAKE_PREFIXES):
+                    try:
+                        client.update_group_participants(event.JID, [user], ParticipantChange.REMOVE)
+                        client.send_message(event.JID, f"*🛡️ تم طرد الرقم الوهمي (+{user.User}) تلقائياً!*")
+                    except Exception:
+                        pass
+            return
+        if settings.get("الترحيب", True):
+            for user in event.Join:
+                welcome_msg = f"*👋 أهلاً وسهلاً بك يا @{user.User} في المجموعة!*\n*⚡ {config.BOT_NAME}*"
+                try:
+                    client.send_image(event.JID, config.MENU_IMAGE, caption=welcome_msg)
+                except Exception:
+                    client.send_message(event.JID, welcome_msg)
 
 def get_clicked_button_id(msg):
     try:
@@ -99,7 +132,49 @@ def on_message(client: NewClient, message: MessageEv):
         if not msg_text:
             return
 
-        print(f"📩 [{message.Info.MessageSource.Sender.User}]: {msg_text}", flush=True)
+        chat_jid = message.Info.MessageSource.Chat
+        sender_jid = message.Info.MessageSource.Sender
+        msg_id = message.Info.ID
+
+        if message.Info.MessageSource.IsGroup:
+            group_id = str(chat_jid.User)
+            sender_id = sender_jid.User
+            settings = get_group_settings(group_id)
+            owners_list = set(getattr(config, "OWNERS", []) + [config.OWNER_NUMBER, "212710330160", "212773132676", "92337753616410"])
+            is_owner = (sender_id in owners_list) or message.Info.MessageSource.IsFromMe
+
+            if not settings.get("البوت", True):
+                if not (is_owner and msg_text.startswith(f"{config.PREFIX}تفعيل")):
+                    return
+
+            if not is_owner:
+                if settings.get("منع_جهات", False) and (msg_obj.HasField("contactMessage") or msg_obj.HasField("contactsArrayMessage")):
+                    try:
+                        client.revoke_message(chat_jid, sender_jid, msg_id)
+                        client.send_message(chat_jid, f"*⚠️ ممنوع إرسال جهات الاتصال في المجموعة يا @{sender_id}!*")
+                    except Exception:
+                        pass
+                    return
+
+                if settings.get("منع_وهمي", False):
+                    found_numbers = re.findall(r'(?:\+|00)(\d{7,15})', msg_text.replace(" ", ""))
+                    if any(num.startswith(FAKE_PREFIXES) for num in found_numbers):
+                        try:
+                            client.revoke_message(chat_jid, sender_jid, msg_id)
+                            client.send_message(chat_jid, f"*⚠️ ممنوع إرسال أرقام وهمية أو أجنبية يا @{sender_id}!*")
+                        except Exception:
+                            pass
+                        return
+
+                if settings.get("مضاد_الروابط", False):
+                    bad_patterns = ["http://", "https://", "www.", "https://whatsapp.com", "wa.me/", "t.me/", "bit.ly/", "tinyurl.com"]
+                    if any(pattern in msg_text.lower() for pattern in bad_patterns):
+                        try:
+                            client.revoke_message(chat_jid, sender_jid, msg_id)
+                            client.send_message(chat_jid, f"*⚠️ ممنوع إرسال الروابط في هذه المجموعة يا @{sender_id}!*")
+                        except Exception:
+                            pass
+                        return
 
         if msg_text.startswith(config.PREFIX):
             args = msg_text[len(config.PREFIX):].split()
