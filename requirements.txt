@@ -1,9 +1,3 @@
 neonize
+chess
 yt-dlp
-requests
-deep-translator
-Pillow
-gTTS
-wikipedia
-qrcode
-filetype
