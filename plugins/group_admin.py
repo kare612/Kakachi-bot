@@ -1,4 +1,5 @@
 import os
+import re
 import json
 from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import Message, ExtendedTextMessage, ContextInfo
 from neonize.utils.enum import ParticipantChange
@@ -38,14 +39,15 @@ def get_target_user(msg_obj, args):
     if msg_obj.HasField("extendedTextMessage"):
         ctx = msg_obj.extendedTextMessage.contextInfo
         if ctx.participant:
-            return ctx.participant.split("@")[0]
+            return re.sub(r'\D', '', ctx.participant.split("@")[0])
         mentioned = getattr(ctx, "mentionedJID", []) or getattr(ctx, "mentioned_jid", [])
         if mentioned:
-            return mentioned[0].split("@")[0]
+            return re.sub(r'\D', '', mentioned[0].split("@")[0])
     if args:
-        num = args[0].replace("@", "").replace("+", "").strip()
-        if num.isdigit():
-            return num
+        full_args = "".join(args)
+        digits = re.sub(r'\D', '', full_args)
+        if len(digits) >= 7:
+            return digits
     return None
 
 def send_mention(client, chat_jid, text, jids_list):
@@ -77,9 +79,8 @@ def execute(client, message, args):
         return
 
     owners_list = set(ALLOWED_OWNERS + getattr(config, "OWNERS", []))
-    is_owner = (sender_jid.User in owners_list) or message.Info.MessageSource.IsFromMe
+    is_owner = (str(sender_jid.User) in owners_list) or message.Info.MessageSource.IsFromMe
 
-    # أوامر عامة للأعضاء (المشرفين، معلومات الجروب، إنذاراتي)
     if cmd == "المشرفين":
         try:
             g_info = client.get_group_info(chat_jid)
@@ -102,7 +103,7 @@ def execute(client, message, args):
                 f"*📊 مـعـلـومـات الـمـجـمـوعـة:*\n\n"
                 f"*• الاسم:* {g_name}\n"
                 f"*• الأعضاء:* {total} | *المشرفون:* {admins_c}\n"
-                f"*• الايدي:* `{chat_jid.User}@{chat_jid.Server}`\n"
+                f"*• الايدي:* {chat_jid.User}@{chat_jid.Server}\n"
                 f"*• الوصف:* {g_desc}"
             )
             client.send_message(chat_jid, info)
@@ -111,19 +112,17 @@ def execute(client, message, args):
         return
 
     if cmd == "انذاراتي":
-        target = get_target_user(msg_obj, args) or sender_jid.User
+        target = get_target_user(msg_obj, args) or str(sender_jid.User)
         warns = load_warns()
         count = warns.get(str(chat_jid.User), {}).get(target, 0)
-        send_mention(client, chat_jid, f"*⚠️ إنذارات @{target}:* `{count} / 3`", [f"{target}@s.whatsapp.net"])
+        send_mention(client, chat_jid, f"*⚠️ إنذارات @{target}:* {count} / 3", [f"{target}@s.whatsapp.net"])
         return
 
-    # التحقق من صلاحية المطورين لبقية أوامر الإدارة
     if not is_owner:
         client.send_message(chat_jid, "*❌ هذا الأمر مخصص للمطورين فقط.*")
         return
 
     try:
-        # 1. روابط المجموعة
         if cmd == "رابط_الجروب":
             link = client.get_group_invite_link(chat_jid)
             client.send_message(chat_jid, f"*🔗 رابط دعوة المجموعة:*\n{link}")
@@ -132,7 +131,6 @@ def execute(client, message, args):
             new_link = client.get_group_invite_link(chat_jid, reset=True)
             client.send_message(chat_jid, f"*🔄 تم إلغاء الرابط القديم وإنشاء رابط جديد:*\n{new_link}")
 
-        # 2. قفل وفتح الشات
         elif cmd in ["قفل_الشات", "قفل"]:
             client.set_group_announce(chat_jid, True)
             client.send_message(chat_jid, "*🔒 تم قفل المجموعة (الإرسال للمشرفين فقط).*")
@@ -141,7 +139,6 @@ def execute(client, message, args):
             client.set_group_announce(chat_jid, False)
             client.send_message(chat_jid, "*🔓 تم فتح المجموعة للجميع.*")
 
-        # 3. تعديل الاسم والوصف
         elif cmd == "تغيير_الاسم":
             if not args:
                 client.send_message(chat_jid, f"*❌ اكتب الاسم الجديد بعد {config.PREFIX}تغيير_الاسم*")
@@ -157,7 +154,6 @@ def execute(client, message, args):
             client.set_group_topic(chat_jid, "", "", " ".join(args))
             client.send_message(chat_jid, "*✅ تم تحديث وصف المجموعة بنجاح.*")
 
-        # 4. إدارة الأعضاء (ترقية، تخفيض، طرد، إضافة)
         elif cmd in ["ترقية", "تخفيض", "طرد", "اضافة"]:
             target = get_target_user(msg_obj, args)
             if not target:
@@ -180,44 +176,52 @@ def execute(client, message, args):
                 client.update_group_participants(chat_jid, [target_jid], ParticipantChange.REMOVE)
                 send_mention(client, chat_jid, f"*👢 تم طرد @{target} من المجموعة.*", [target_str])
             elif cmd == "اضافة":
-                client.update_group_participants(chat_jid, [target_jid], ParticipantChange.ADD)
-                send_mention(client, chat_jid, f"*➕ تمت إضافة @{target} إلى المجموعة.*", [target_str])
+                try:
+                    client.update_group_participants(chat_jid, [target_jid], ParticipantChange.ADD)
+                    send_mention(client, chat_jid, f"*➕ تمت إضافة @{target} إلى المجموعة.*", [target_str])
+                except Exception:
+                    try:
+                        link = client.get_group_invite_link(chat_jid)
+                        client.send_message(target_jid, f"*📩 تمت دعوتك للانضمام إلى المجموعة عبر الرابط التالي (بسبب إعدادات الخصوصية):*\n\n{link}")
+                        send_mention(client, chat_jid, f"*🔒 خصوصية @{target} تمنع الإضافة المباشرة، تم إرسال رابط الدعوة له في الخاص ✅*", [target_str])
+                    except Exception as err:
+                        client.send_message(chat_jid, f"*⚠️ تعذرت إضافة الرقم أو مراسلته في الخاص.*\n*السبب التقني:* {err}")
 
-        # 5. نظام الإنذارات (انذار / حذف_انذار)
         elif cmd in ["انذار", "حذف_انذار"]:
             target = get_target_user(msg_obj, args)
             if not target:
-                client.send_message(chat_jid, f"*⚠️ يرجى الرد على رسالة العضو أو عمل منشن له!*")
+                client.send_message(chat_jid, "*⚠️ يرجى الرد على رسالة العضو أو عمل منشن له!*")
                 return
             if cmd == "انذار" and target in owners_list:
                 client.send_message(chat_jid, "*🛡️ لا يمكن إنذار مطور البوت!*")
                 return
 
-            gid = str(chat_jid.User)
             warns = load_warns()
-            warns.setdefault(gid, {})
-            current = warns[gid].get(target, 0)
+            gid = str(chat_jid.User)
+            if gid not in warns:
+                warns[gid] = {}
+
+            target_jid = client.build_jid(target)
             target_str = f"{target}@s.whatsapp.net"
 
             if cmd == "انذار":
-                current += 1
+                current = warns[gid].get(target, 0) + 1
                 if current >= 3:
                     warns[gid][target] = 0
                     save_warns(warns)
-                    client.update_group_participants(chat_jid, [client.build_jid(target)], ParticipantChange.REMOVE)
-                    send_mention(client, chat_jid, f"*🚫 وصل @{target} إلى 3 إنذارات وتم طرده تلقائياً!*", [target_str])
+                    client.update_group_participants(chat_jid, [target_jid], ParticipantChange.REMOVE)
+                    send_mention(client, chat_jid, f"*🚫 وصل @{target} إلى 3/3 إنذارات وتم طرده من المجموعة!*", [target_str])
                 else:
                     warns[gid][target] = current
                     save_warns(warns)
-                    send_mention(client, chat_jid, f"*⚠️ تم توجيه إنذار للعضو @{target}* (`{current} / 3`)", [target_str])
-            else:
-                if current <= 0:
-                    send_mention(client, chat_jid, f"*✅ العضو @{target} ليس لديه أي إنذارات.*", [target_str])
-                else:
-                    warns[gid][target] = current - 1
-                    save_warns(warns)
-                    send_mention(client, chat_jid, f"*✅ تم حذف إنذار عن @{target}* (`{current - 1} / 3`)", [target_str])
+                    send_mention(client, chat_jid, f"*⚠️ تم توجيه إنذار إلى @{target} ({current}/3).*", [target_str])
+
+            elif cmd == "حذف_انذار":
+                current = max(0, warns[gid].get(target, 0) - 1)
+                warns[gid][target] = current
+                save_warns(warns)
+                send_mention(client, chat_jid, f"*✅ تم تخفيض إنذارات @{target} إلى ({current}/3).*", [target_str])
 
     except Exception as e:
-        print(f"⚠️ خطأ في أمر الإدارة ({cmd}): {e}", flush=True)
-        client.send_message(chat_jid, "*⚠️ تعذر تنفيذ الأمر، تأكد من أن البوت مشرف (Admin) في المجموعة وأن الرقم صحيح.*")
+        client.send_message(chat_jid, f"*⚠️ تعذر تنفيذ الأمر، تأكد من أن البوت مشرف (Admin) في المجموعة وأن الرقم صحيح.*\n*التفاصيل:* {e}")
+        
