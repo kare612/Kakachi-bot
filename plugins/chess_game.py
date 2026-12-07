@@ -12,12 +12,10 @@ UNICODE_PIECES = {
     "P": "♙", "N": "♘", "B": "♗", "R": "♖", "Q": "♕", "K": "♔",
     "p": "♟", "n": "♞", "b": "♝", "r": "♜", "q": "♛", "k": "♚"
 }
-
 PIECE_NAMES_AR = {
     chess.PAWN: "♟️ جندي", chess.KNIGHT: "♞ حصان", chess.BISHOP: "♝ فيل",
     chess.ROOK: "♜ قلعة", chess.QUEEN: "♛ وزير", chess.KING: "♚ ملك"
 }
-
 PIECE_VALUES = {
     chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3,
     chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0
@@ -45,13 +43,10 @@ def render_board_image(board, last_move=None):
         for col in range(8):
             sq_idx = chess.square(col, 7 - row)
             x1, y1 = margin + col * sq_size, margin + row * sq_size
-            x2, y2 = x1 + sq_size, y1 + sq_size
             color = light_sq if (row + col) % 2 == 0 else dark_sq
-            if last_move and (sq_idx == last_move.from_square or sq_idx == last_move.to_square):
-                color = hi_sq
-            if king_sq is not None and sq_idx == king_sq:
-                color = chk_sq
-            draw.rectangle([x1, y1, x2, y2], fill=color)
+            if last_move and (sq_idx == last_move.from_square or sq_idx == last_move.to_square): color = hi_sq
+            if king_sq is not None and sq_idx == king_sq: color = chk_sq
+            draw.rectangle([x1, y1, x1 + sq_size, y1 + sq_size], fill=color)
             piece = board.piece_at(sq_idx)
             if piece:
                 sym = UNICODE_PIECES[piece.symbol()]
@@ -83,15 +78,11 @@ def get_best_bot_move(board):
             cap = board.piece_at(move.to_square)
             score += PIECE_VALUES.get(cap.piece_type, 1) * 10 if cap else 10
         board.push(move)
-        if board.is_checkmate():
-            score += 1000
-        elif board.is_check():
-            score += 5
+        if board.is_checkmate(): score += 1000
+        elif board.is_check(): score += 5
         board.pop()
-        if score > best_score:
-            best_score, best_moves = score, [move]
-        elif score == best_score:
-            best_moves.append(move)
+        if score > best_score: best_score, best_moves = score, [move]
+        elif score == best_score: best_moves.append(move)
     return random.choice(best_moves)
 
 def send_chess_controller(client, chat_jid, message, board, caption):
@@ -117,17 +108,14 @@ def send_chess_controller(client, chat_jid, message, board, caption):
         pf = "buttonParamsJSON" if hasattr(list_btn, "buttonParamsJSON") else "button_params_json"
         setattr(list_btn, pf, json.dumps({"title": "🎛️ اختر حركتك", "sections": [{"title": "الحركات المتاحة", "rows": rows}]}))
 
-        bot_btn = Btn(name="quick_reply")
-        setattr(bot_btn, pf, json.dumps({"display_text": "🤖 حركة البوت", "id": f"{p}حركة_البوت"}))
-
         quit_btn = Btn(name="quick_reply")
         setattr(quit_btn, pf, json.dumps({"display_text": "🏳️ انسحاب", "id": f"{p}انسحاب_شطرنج"}))
 
-        btns = [list_btn, bot_btn, quit_btn] if rows else [quit_btn]
+        btns = [list_btn, quit_btn] if rows else [quit_btn]
         im = InteractiveMessage(
             header=InteractiveMessage.Header(title="♟️ لوحة تحكم الشطرنج ♟️", hasMediaAttachment=True, imageMessage=built_msg.imageMessage),
             body=InteractiveMessage.Body(text=caption),
-            footer=InteractiveMessage.Footer(text="اختر حركتك من القائمة أو العب ضد البوت 👇"),
+            footer=InteractiveMessage.Footer(text="اختر حركتك وسيرد البوت تلقائياً 👇"),
             nativeFlowMessage=InteractiveMessage.NativeFlowMessage(buttons=btns, messageVersion=1),
             contextInfo=ContextInfo(stanzaID=message.Info.ID, participant=message.Info.MessageSource.Sender.User + "@s.whatsapp.net")
         )
@@ -141,44 +129,53 @@ def parse_move(board, text):
     if len(clean) in (4, 5):
         try:
             m = chess.Move.from_uci(clean)
-            if m in board.legal_moves:
-                return m
+            if m in board.legal_moves: return m
             pm = chess.Move.from_uci(clean + "q")
-            if pm in board.legal_moves:
-                return pm
-        except Exception:
-            pass
-    try:
-        return board.parse_san(text.strip())
-    except Exception:
-        return None
+            if pm in board.legal_moves: return pm
+        except Exception: pass
+    try: return board.parse_san(text.strip())
+    except Exception: return None
 
 def process_chess_turn(client, message, chat_jid, chat_id, move_text):
     game = ACTIVE_GAMES.get(chat_id)
-    if not game:
-        return False
+    if not game: return False
     board = game["board"]
     move = parse_move(board, move_text)
-    if not move:
-        return False
+    if not move: return False
 
+    # 1. تنفيذ حركة اللاعب (الأبيض)
     board.push(move)
-    turn_text = "⚪ الأبيض" if board.turn == chess.WHITE else "⚫ الأسود"
-    status = f"*• الدور الآن:* {turn_text}"
+    last_mv = move
+    lines = [f"*⚪ حركتك:* `{move.uci().upper()}`"]
 
     if board.is_checkmate():
-        winner = "⚫ الأسود" if board.turn == chess.WHITE else "⚪ الأبيض"
         del ACTIVE_GAMES[chat_id]
-        client.send_image(chat_jid, render_board_image(board, move), caption=f"*♟️ حـركـة:* `{move.uci().upper()}`\n*🏆 كـش مـلـك! الفائز هو {winner}!*")
+        client.send_image(chat_jid, render_board_image(board, last_mv), caption=f"{lines[0]}\n*🏆 كـش مـلـك! مبروك أنت الفائز!*")
         return True
     elif board.is_stalemate() or board.is_insufficient_material():
         del ACTIVE_GAMES[chat_id]
-        client.send_image(chat_jid, render_board_image(board, move), caption=f"*♟️ حـركـة:* `{move.uci().upper()}`\n*🤝 انتهت المباراة بالتعادل!*")
+        client.send_image(chat_jid, render_board_image(board, last_mv), caption=f"{lines[0]}\n*🤝 انتهت المباراة بالتعادل!*")
+        return True
+
+    # 2. رد البوت التلقائي فوراً بالأسود
+    bot_move = get_best_bot_move(board)
+    board.push(bot_move)
+    last_mv = bot_move
+    lines.append(f"*⚫ رد البوت تلقائياً:* `{bot_move.uci().upper()}`")
+
+    if board.is_checkmate():
+        del ACTIVE_GAMES[chat_id]
+        client.send_image(chat_jid, render_board_image(board, last_mv), caption="\n".join(lines) + "\n*🤖 كـش مـلـك! البوت فاز بالمباراة!*")
+        return True
+    elif board.is_stalemate() or board.is_insufficient_material():
+        del ACTIVE_GAMES[chat_id]
+        client.send_image(chat_jid, render_board_image(board, last_mv), caption="\n".join(lines) + "\n*🤝 انتهت المباراة بالتعادل!*")
         return True
     elif board.is_check():
-        status += "\n*⚠️ كـش مـلـك (Check)!*"
+        lines.append("*⚠️ انتبه: ملكك في حالة كش (Check)!*")
 
-    send_chess_controller(client, chat_jid, message, board, f"*♟️ حـركـة:* `{move.uci().upper()}`\n{status}")
+    lines.append("*• الدور الآن:* ⚪ دورك")
+    send_chess_controller(client, chat_jid, message, board, "\n".join(lines))
     return True
 
 def execute(client, message, args):
@@ -196,19 +193,10 @@ def execute(client, message, args):
             client.send_message(chat_jid, "*⚠️ لا توجد مباراة شطرنج نشطة حالياً.*")
         return
 
-    if cmd == "حركة_البوت":
-        game = ACTIVE_GAMES.get(chat_id)
-        if not game:
-            client.send_message(chat_jid, "*⚠️ ابدأ مباراة أولاً عبر `.شطرنج`*")
-            return
-        bot_move = get_best_bot_move(game["board"])
-        process_chess_turn(client, message, chat_jid, chat_id, bot_move.uci())
-        return
-
     if cmd in ["شطرنج", "chess"] and not args:
         board = chess.Board()
         ACTIVE_GAMES[chat_id] = {"board": board}
-        send_chess_controller(client, chat_jid, message, board, "*♟️ مـبـاراة شـطـرنـج تـفـاعـلـيـة!*\n*• الدور الآن:* ⚪ الأبيض")
+        send_chess_controller(client, chat_jid, message, board, "*♟️ مباراة شطرنج ضد البوت!*\n*• الدور الآن:* ⚪ دورك (اختر حركتك من القائمة)")
         return
 
     if args:
@@ -220,4 +208,4 @@ def check_answer(client, message, msg_text):
     if chat_id in ACTIVE_GAMES:
         return process_chess_turn(client, message, chat_jid, chat_id, msg_text)
     return False
-    
+            
