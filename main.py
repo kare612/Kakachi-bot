@@ -1,10 +1,28 @@
-import sys, types, filetype, os, re, json, importlib.util
+import sys
+import types
+import filetype
 
 dummy_magic = types.ModuleType("magic")
-dummy_magic.from_buffer = lambda buf, mime=False: (filetype.guess(buf).mime if mime else filetype.guess(buf).extension) if filetype.guess(buf) else ("application/octet-stream" if mime else "data")
-dummy_magic.from_file = lambda fn, mime=False: (filetype.guess(fn).mime if mime else filetype.guess(fn).extension) if filetype.guess(fn) else ("application/octet-stream" if mime else "data")
+def from_buffer(buf, mime=False):
+    kind = filetype.guess(buf)
+    if kind:
+        return kind.mime if mime else kind.extension
+    return "application/octet-stream" if mime else "data"
+
+def from_file(filename, mime=False):
+    kind = filetype.guess(filename)
+    if kind:
+        return kind.mime if mime else kind.extension
+    return "application/octet-stream" if mime else "data"
+
+dummy_magic.from_buffer = from_buffer
+dummy_magic.from_file = from_file
 sys.modules["magic"] = dummy_magic
 
+import os
+import re
+import json
+import importlib.util
 from neonize.client import NewClient
 from neonize.events import MessageEv, ConnectedEv, PairStatusEv, GroupInfoEv
 from neonize.utils.enum import ParticipantChange
@@ -13,6 +31,7 @@ import config
 client = NewClient(config.SESSION_NAME)
 commands = {}
 loaded_modules = []
+
 FAKE_PREFIXES = ("1", "44", "48", "371", "994", "7", "380", "62", "84", "91", "234")
 
 def get_banned_jids():
@@ -30,6 +49,7 @@ def load_plugins():
     plugins_dir = "plugins"
     if not os.path.exists(plugins_dir):
         os.makedirs(plugins_dir)
+
     for filename in os.listdir(plugins_dir):
         if filename.endswith(".py") and not filename.startswith("__") and filename != "config.py":
             filepath = os.path.join(plugins_dir, filename)
@@ -38,25 +58,24 @@ def load_plugins():
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
                 loaded_modules.append(module)
+
                 if hasattr(module, "COMMANDS") and hasattr(module, "execute"):
                     for cmd in module.COMMANDS:
                         commands[cmd.lower()] = module.execute
             except Exception as e:
                 print(f"⚠️ خطأ في تحميل {filename}: {e}", flush=True)
+
     print(f"📊 تم تحميل {len(commands)} أمر بنجاح.", flush=True)
 
 def get_group_settings(group_id):
     if os.path.exists("group_settings.json"):
-        try:
-            with open("group_settings.json", "r", encoding="utf-8") as f:
-                return json.load(f).get(str(group_id), {})
-        except Exception:
-            return {}
+        with open("group_settings.json", "r", encoding="utf-8") as f:
+            return json.load(f).get(str(group_id), {})
     return {}
 
 @client.event(ConnectedEv)
 def on_connected(_: NewClient, __: ConnectedEv):
-    print(f"\n✅ {config.BOT_NAME} متصل وشغال الآن وجاهز لاستقبال الأوامر!", flush=True)
+    print(f"\n✅ {config.BOT_NAME} متصل وشغال الآن على الاستضافة!", flush=True)
 
 @client.event(PairStatusEv)
 def on_pair_status(_: NewClient, message: PairStatusEv):
@@ -67,6 +86,7 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
     if event.Join:
         group_id = str(event.JID.User)
         settings = get_group_settings(group_id)
+
         if settings.get("منع_وهمي", False):
             for user in event.Join:
                 if user.Server == "s.whatsapp.net" and user.User.startswith(FAKE_PREFIXES):
@@ -75,111 +95,101 @@ def on_group_update(client: NewClient, event: GroupInfoEv):
                         client.send_message(event.JID, f"*🛡️ تم طرد الرقم الوهمي (+{user.User}) تلقائياً!*")
                     except Exception:
                         pass
-            return
+                    return
+
         if settings.get("الترحيب", True):
             for user in event.Join:
-                welcome_msg = f"*👋 أهلاً وسهلاً بك يا @{user.User} في المجموعة!*\n*⚡ {config.BOT_NAME}*"
+                welcome_msg = (
+                    f"*╔══════════════════════╗*\n"
+                    f"*║   👋 أهلاً وسهلاً بك!   ║*\n"
+                    f"*╚══════════════════════╝*\n\n"
+                    f"*🌟 نورت المجموعة يا @{user.User}*\n"
+                    f"*📜 التزم بالقوانين واستمتع معنا*\n"
+                    f"*⚡ {config.BOT_NAME}*"
+                )
                 try:
-                    client.send_image(event.JID, config.MENU_IMAGE, caption=welcome_msg)
+                    pp_info = client.get_profile_picture(user)
+                    pp_url = pp_info.URL if (pp_info and getattr(pp_info, "URL", "")) else config.MENU_IMAGE
+                    client.send_image(event.JID, pp_url, caption=welcome_msg)
                 except Exception:
-                    client.send_message(event.JID, welcome_msg)
-
-def get_clicked_button_id(msg):
-    try:
-        if msg.HasField("interactiveResponseMessage"):
-            resp = msg.interactiveResponseMessage
-            if resp.HasField("nativeFlowResponseMessage"):
-                params_str = getattr(resp.nativeFlowResponseMessage, "paramsJson", "") or getattr(resp.nativeFlowResponseMessage, "params_json", "")
-                if params_str:
-                    return json.loads(params_str).get("id", "")
-        if msg.HasField("templateButtonReplyMessage"):
-            return getattr(msg.templateButtonReplyMessage, "selectedId", "") or getattr(msg.templateButtonReplyMessage, "selected_id", "")
-        if msg.HasField("buttonsResponseMessage"):
-            return getattr(msg.buttonsResponseMessage, "selectedButtonId", "") or getattr(msg.buttonsResponseMessage, "selected_button_id", "")
-    except Exception:
-        pass
-    return ""
+                    try:
+                        client.send_image(event.JID, config.MENU_IMAGE, caption=welcome_msg)
+                    except Exception:
+                        client.send_message(event.JID, welcome_msg)
 
 @client.event(MessageEv)
 def on_message(client: NewClient, message: MessageEv):
-    # فك تغليف الرسائل الصادرة من نفس هاتف البوت (deviceSentMessage)
-    msg_obj = message.Message
-    if msg_obj.HasField("deviceSentMessage"):
-        msg_obj = msg_obj.deviceSentMessage.message
+    check_text = ""
+    if message.Message.conversation:
+        check_text = message.Message.conversation
+    elif message.Message.HasField("extendedTextMessage"):
+        check_text = message.Message.extendedTextMessage.text
 
-    raw_proto_str = str(msg_obj)
-    clicked_id = get_clicked_button_id(msg_obj)
+    is_button_click = message.Message.HasField("interactiveResponseMessage")
+    is_button_text = ("قائمة الأوامر" in check_text) or ("لعب شطرنج" in check_text)
 
-    is_btn_cmds = (clicked_id == "btn_all_cmds") or ("قائمة الأوامر" in raw_proto_str) or ("btn_all_cmds" in raw_proto_str)
-    is_btn_chess = (clicked_id == "btn_chess") or ("لعب شطرنج" in raw_proto_str) or ("btn_chess" in raw_proto_str)
-
-    # منع البوت من الرد على رسائله التلقائية فقط
-    if message.Info.MessageSource.IsFromMe and not clicked_id:
-        if any(mark in raw_proto_str for mark in ["DOUHA BOT", "𝐃𝐎𝐔𝐇𝐀 𝐁𝐎𝐓", "نـداء جـمـاعـي", "POWERED BY DOUHA"]):
-            return
+    if message.Info.MessageSource.IsFromMe and not (is_button_click or is_button_text):
+        return
 
     chat_jid = message.Info.MessageSource.Chat
     sender_jid = message.Info.MessageSource.Sender
     msg_id = message.Info.ID
 
-    if not message.Info.MessageSource.IsFromMe:
-        sender_str = f"{sender_jid.User}@{sender_jid.Server}"
-        chat_str = f"{chat_jid.User}@{chat_jid.Server}"
-        banned_jids = get_banned_jids()
-        if sender_str in banned_jids or chat_str in banned_jids:
-            return
-
-    if is_btn_cmds:
-        if "menu" in commands:
-            try:
-                commands["menu"](client, message, ["btn_all_cmds"])
-            except Exception as e:
-                print(f"❌ خطأ في زر القائمة: {e}", flush=True)
-        return
-
-    elif is_btn_chess:
-        if "شطرنج" in commands:
-            try:
-                commands["شطرنج"](client, message, [])
-            except Exception as e:
-                print(f"❌ خطأ في زر الشطرنج: {e}", flush=True)
+    sender_str = f"{sender_jid.User}@{sender_jid.Server}"
+    chat_str = f"{chat_jid.User}@{chat_jid.Server}"
+    banned_jids = get_banned_jids()
+    if sender_str in banned_jids or chat_str in banned_jids:
         return
 
     msg_text = ""
-    if msg_obj.conversation:
-        msg_text = msg_obj.conversation
-    elif msg_obj.HasField("extendedTextMessage"):
-        msg_text = msg_obj.extendedTextMessage.text
-    elif msg_obj.HasField("imageMessage"):
-        msg_text = msg_obj.imageMessage.caption
-    elif msg_obj.HasField("videoMessage"):
-        msg_text = msg_obj.videoMessage.caption
+    if message.Message.conversation:
+        msg_text = message.Message.conversation
+    elif message.Message.HasField("extendedTextMessage"):
+        msg_text = message.Message.extendedTextMessage.text
+    elif message.Message.HasField("imageMessage"):
+        msg_text = message.Message.imageMessage.caption
+    elif message.Message.HasField("videoMessage"):
+        msg_text = message.Message.videoMessage.caption
+    elif is_button_click:
+        try:
+            native_res = message.Message.interactiveResponseMessage.nativeFlowResponseMessage
+            params_str = getattr(native_res, "paramsJson", "") or getattr(native_res, "params_json", "")
+            if params_str:
+                msg_text = json.loads(params_str).get("id", "")
+        except Exception as e:
+            print(f"⚠️ خطأ في قراءة الزر: {e}", flush=True)
 
     msg_text = (msg_text or "").strip()
+
+    if "قائمة الأوامر" in msg_text:
+        msg_text = f"{config.PREFIX}menu btn_all_cmds"
+    elif "لعب شطرنج" in msg_text:
+        msg_text = f"{config.PREFIX}شطرنج"
+
     if not msg_text:
         return
-
-    print(f"📩 [{sender_jid.User}]: {msg_text}", flush=True)
 
     if message.Info.MessageSource.IsGroup:
         group_id = str(chat_jid.User)
         sender_id = sender_jid.User
         settings = get_group_settings(group_id)
+
         owners_list = set(getattr(config, "OWNERS", []) + [config.OWNER_NUMBER, "212710330160", "212773132676", "92337753616410"])
-        is_owner = (sender_id in owners_list) or message.Info.MessageSource.IsFromMe
+        is_owner = sender_id in owners_list
 
         if not settings.get("البوت", True):
             if not (is_owner and msg_text.startswith(f"{config.PREFIX}تفعيل")):
                 return
 
         if not is_owner:
-            if settings.get("منع_جهات", False) and (msg_obj.HasField("contactMessage") or msg_obj.HasField("contactsArrayMessage")):
-                try:
-                    client.revoke_message(chat_jid, sender_jid, msg_id)
-                    client.send_message(chat_jid, f"*⚠️ ممنوع إرسال جهات الاتصال في المجموعة يا @{sender_id}!*")
-                except Exception:
-                    pass
-                return
+            if settings.get("منع_جهات", False):
+                if message.Message.HasField("contactMessage") or message.Message.HasField("contactsArrayMessage"):
+                    try:
+                        client.revoke_message(chat_jid, sender_jid, msg_id)
+                        client.send_message(chat_jid, f"*⚠️ ممنوع إرسال جهات الاتصال في المجموعة يا @{sender_id}!*")
+                    except Exception:
+                        pass
+                    return
 
             if settings.get("منع_وهمي", False):
                 found_numbers = re.findall(r'(?:\+|00)(\d{7,15})', msg_text.replace(" ", ""))
@@ -201,18 +211,6 @@ def on_message(client: NewClient, message: MessageEv):
                         pass
                     return
 
-    # تنفيذ الأوامر مباشرة قبل check_answer حتى لا تحجبها أي إضافة
-    if msg_text.startswith(config.PREFIX):
-        args = msg_text[len(config.PREFIX):].split()
-        command_name = args[0].lower() if args else ""
-
-        if command_name in commands:
-            try:
-                commands[command_name](client, message, args[1:])
-            except Exception as e:
-                print(f"❌ خطأ في الأمر {command_name}: {e}", flush=True)
-            return
-
     for mod in loaded_modules:
         if hasattr(mod, "check_answer"):
             try:
@@ -221,6 +219,19 @@ def on_message(client: NewClient, message: MessageEv):
             except Exception as e:
                 print(f"⚠️ خطأ في فحص الإجابة: {e}", flush=True)
 
-load_plugins()
-client.connect()
-        
+    if not msg_text.startswith(config.PREFIX):
+        return
+
+    args = msg_text[len(config.PREFIX):].split()
+    command_name = args[0].lower() if args else ""
+
+    if command_name in commands:
+        try:
+            commands[command_name](client, message, args[1:])
+        except Exception as e:
+            print(f"❌ خطأ في الأمر {command_name}: {e}", flush=True)
+
+if __name__ == "__main__":
+    load_plugins()
+    client.connect()
+                
