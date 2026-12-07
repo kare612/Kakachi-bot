@@ -1,7 +1,7 @@
 import os, re, time, requests, yt_dlp, config
 
 COMMANDS = ["فيديو", "صوت", "اغنية", "يوتيوب", "تيك_توك", "تيك", "انستغرام", "انستا", "فيسبوك", "فيس", "تويتر"]
-API_BASE = "https://vexeldev.bond"
+API_BASE = "https://api.vexeldev.bond/code/8a0c02d32fb2d348"
 HEADERS = {"accept": "application/json", "user-agent": "Mozilla/5.0...", "referer": "https://y2meta-uk.com"}
 MAX_SIZE = 50 * 1024 * 1024
 
