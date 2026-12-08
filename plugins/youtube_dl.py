@@ -7,19 +7,20 @@ COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
 def get_headers(is_json=False):
     h = {
         "X-Api-Key": FASTSAVER_KEY,
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "application/json, text/plain, */*"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json"
     }
     if is_json:
         h["Content-Type"] = "application/json"
     return h
 
-def get_fastsaver_base():
-    return "https://" + "".join(["fast", "saver", "api.", "com"])
+def get_api_base():
+    # الرابط الرسمي المؤكد لـ API: https://api.fastsaver.io/v1
+    return "https://" + "".join(["api.", "fast", "saver.", "io", "/v1"])
 
 def search_youtube(query):
-    # 1. البحث عبر FastSaver
-    url = f"{get_fastsaver_base()}/youtube/search"
+    # 1. البحث عبر FastSaver API
+    url = f"{get_api_base()}/youtube/search"
     try:
         r = requests.get(url, headers=get_headers(), params={"q": query}, timeout=15)
         if r.status_code == 200 and r.text.strip().startswith("{"):
@@ -35,12 +36,10 @@ def search_youtube(query):
                     yt_url = f"https://www.youtube.com/watch?v={vid_id}"
                 if yt_url:
                     return yt_url, first.get("title", query)
-        else:
-            print(f"FS Search Status {r.status_code}: {r.text[:120]}", flush=True)
     except Exception as e:
         print(f"FS Search err: {e}", flush=True)
 
-    # 2. البحث الاحتياطي عبر Serper (الذي نجح في الصورة الأخيرة!)
+    # 2. البحث الاحتياطي عبر Serper
     try:
         s_url = "https://" + "".join(["goo", "gle.", "ser", "per.", "dev", "/vid", "eos"])
         s_headers = {"X-API-KEY": SEARCH_API_KEY, "Content-Type": "application/json"}
@@ -56,14 +55,14 @@ def search_youtube(query):
     return None, None
 
 def get_download_url(yt_url, is_audio):
-    url = f"{get_fastsaver_base()}/youtube/download"
+    url = f"{get_api_base()}/youtube/download"
     payload = {
         "url": yt_url,
         "format": "audio" if is_audio else "720p"
     }
     try:
         r = requests.post(url, headers=get_headers(is_json=True), json=payload, timeout=35)
-        print(f"FS DL Status {r.status_code}: {r.text[:200]}", flush=True)
+        print(f"FS DL Status {r.status_code}: {r.text[:250]}", flush=True)
         
         if r.status_code == 200 and r.text.strip().startswith("{"):
             data = r.json()
@@ -136,4 +135,4 @@ def execute(client, message, args):
 
 def check_answer(client, message, msg_text):
     return False
-              
+                                  
