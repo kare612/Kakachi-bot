@@ -8,18 +8,16 @@ def get_headers(is_json=False):
     h = {
         "X-Api-Key": FASTSAVER_KEY,
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Accept": "application/json"
+        "Accept": "*/*"
     }
     if is_json:
         h["Content-Type"] = "application/json"
     return h
 
 def get_api_base():
-    # الرابط الرسمي المؤكد لـ API: https://api.fastsaver.io/v1
     return "https://" + "".join(["api.", "fast", "saver.", "io", "/v1"])
 
 def search_youtube(query):
-    # 1. البحث عبر FastSaver API
     url = f"{get_api_base()}/youtube/search"
     try:
         r = requests.get(url, headers=get_headers(), params={"q": query}, timeout=15)
@@ -33,13 +31,12 @@ def search_youtube(query):
                 yt_url = first.get("url") or first.get("link")
                 vid_id = first.get("id") or first.get("videoId")
                 if not yt_url and vid_id:
-                    yt_url = f"https://www.youtube.com/watch?v={vid_id}"
+                    yt_url = f"https://youtube.com{vid_id}"
                 if yt_url:
                     return yt_url, first.get("title", query)
     except Exception as e:
         print(f"FS Search err: {e}", flush=True)
 
-    # 2. البحث الاحتياطي عبر Serper
     try:
         s_url = "https://" + "".join(["goo", "gle.", "ser", "per.", "dev", "/vid", "eos"])
         s_headers = {"X-API-KEY": SEARCH_API_KEY, "Content-Type": "application/json"}
@@ -58,12 +55,11 @@ def get_download_url(yt_url, is_audio):
     url = f"{get_api_base()}/youtube/download"
     payload = {
         "url": yt_url,
-        "format": "audio" if is_audio else "720p"
+        "format": "audio" if is_audio else "480p"  # 480p أسرع بكثير في التحميل والإرسال عبر واتساب
     }
     try:
         r = requests.post(url, headers=get_headers(is_json=True), json=payload, timeout=35)
-        print(f"FS DL Status {r.status_code}: {r.text[:250]}", flush=True)
-        
+        print(f"FS DL Status {r.status_code}", flush=True)
         if r.status_code == 200 and r.text.strip().startswith("{"):
             data = r.json()
             dl_url = data.get("download_url") or data.get("url")
@@ -103,29 +99,37 @@ def execute(client, message, args):
 
     dl_url = get_download_url(yt_url, is_audio)
     if not dl_url:
-        client.send_message(chat_jid, "*❌ تعذر استخراج رابط التحميل من الخادم، راجع سجل الكونسول.*")
+        client.send_message(chat_jid, "*❌ تعذر استخراج رابط التحميل من الخادم.*")
         return
 
     ext = "mp3" if is_audio else "mp4"
     file_path = f"yt_media_{int(time.time())}.{ext}"
 
     try:
-        with requests.get(dl_url, headers={"User-Agent": "Mozilla/5.0"}, stream=True, timeout=60) as r:
+        print("Starting file download...", flush=True)
+        # إرسال مفتاح API مع طلب التحميل وتحديد مهلة 15 ثانية للاتصال و 45 ثانية للقراءة
+        with requests.get(dl_url, headers=get_headers(), stream=True, timeout=(15, 45)) as r:
+            print(f"File HTTP Status: {r.status_code}", flush=True)
             r.raise_for_status()
             with open(file_path, "wb") as f:
-                for chunk in r.iter_content(chunk_size=8192):
-                    f.write(chunk)
+                for chunk in r.iter_content(chunk_size=32768):
+                    if chunk:
+                        f.write(chunk)
 
-        if os.path.exists(file_path) and os.path.getsize(file_path) > 5000:
+        size = os.path.getsize(file_path) if os.path.exists(file_path) else 0
+        print(f"Downloaded size: {size} bytes", flush=True)
+
+        if size > 5000:
             if is_audio:
                 client.send_audio(chat_jid, file_path, ptt=(cmd == "صوت"))
             else:
                 client.send_video(chat_jid, file_path, caption=f"🎬 *{title[:40]}*")
+            print("Sent to WhatsApp successfully!", flush=True)
         else:
             client.send_message(chat_jid, "*❌ الملف المحمل فارغ أو تالف.*")
     except Exception as e:
-        print(f"File download err: {e}", flush=True)
-        client.send_message(chat_jid, "*❌ حدث خطأ أثناء تنزيل الملف وإرساله.*")
+        print(f"File download/send err: {e}", flush=True)
+        client.send_message(chat_jid, "*❌ استغرق التحميل وقتاً طويلاً أو فشل الإرسال، جرب مقطعاً أقصر.*")
     finally:
         if os.path.exists(file_path):
             try:
@@ -135,4 +139,4 @@ def execute(client, message, args):
 
 def check_answer(client, message, msg_text):
     return False
-                                  
+    
