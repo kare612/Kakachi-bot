@@ -4,6 +4,15 @@ FASTSAVER_KEY = getattr(config, "FASTSAVER_KEY", "fs_sk_7u8n0c1s7a3s2b7c8s4b5c0f
 SEARCH_API_KEY = getattr(config, "SERPER_API_KEY", "2f82e5edc279bfef2ab215f6b7e08583e5217ca5")
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
 
+def get_ffmpeg_bin():
+    if shutil.which("ffmpeg"):
+        return "ffmpeg"
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
 def get_headers(is_json=False):
     h = {
         "X-Api-Key": FASTSAVER_KEY,
@@ -77,52 +86,6 @@ def get_download_url(yt_url, is_audio):
         print(f"Download API err: {e}", flush=True)
     return None
 
-def stream_and_compress(dl_url, out_path, mode):
-    """
-    يقوم بقراءة الرابط مباشرة وضغطه أثناء التنزيل عبر ffmpeg
-    حتى لا يمتلئ قرص السيرفر بالمقاطع الضخمة
-    """
-    if not shutil.which("ffmpeg"):
-        return False
-
-    headers_str = f"X-Api-Key: {FASTSAVER_KEY}\r\nUser-Agent: Mozilla/5.0\r\n"
-    if mode == "ptt":
-        # صوت مضغوط بصيغة واتساب الرسمية OGG Opus (حجم صغير جداً حتى لو ساعة كاملة)
-        cmd = [
-            "ffmpeg", "-y", "-headers", headers_str, "-i", dl_url,
-            "-vn", "-c:a", "libopus", "-b:a", "32k", "-vbr", "on", out_path
-        ]
-    elif mode == "mp3":
-        # ملف صوتي MP3 مضغوط بجودة واضحة وحجم خفيف
-        cmd = [
-            "ffmpeg", "-y", "-headers", headers_str, "-i", dl_url,
-            "-vn", "-c:a", "libmp3lame", "-b:a", "64k", out_path
-        ]
-    else:
-        # فيديو MP4 مضغوط ليمر في واتساب حتى لو كان طويلاً
-        cmd = [
-            "ffmpeg", "-y", "-headers", headers_str, "-i", dl_url,
-            "-c:v", "libx264", "-crf", "28", "-preset", "ultrafast",
-            "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out_path
-        ]
-
-    try:
-        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300, check=True)
-        return os.path.exists(out_path) and os.path.getsize(out_path) > 2000
-    except Exception as e:
-        print(f"FFmpeg stream err: {e}", flush=True)
-        return False
-
-def download_direct(dl_url, out_path):
-    # خطة بديلة في حال عدم وجود ffmpeg على السيرفر (بدون أي حد للحجم)
-    with requests.get(dl_url, headers=get_headers(), stream=True, timeout=(15, 300)) as r:
-        r.raise_for_status()
-        with open(out_path, "wb") as f:
-            for chunk in r.iter_content(chunk_size=65536):
-                if chunk:
-                    f.write(chunk)
-    return os.path.exists(out_path) and os.path.getsize(out_path) > 2000
-
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     prefix = getattr(config, "PREFIX", ".")
@@ -141,7 +104,7 @@ def execute(client, message, args):
     is_audio = cmd in ["صوت", "اغنية", "أغنية"]
     label = "الصوت 🎵" if is_audio else "الفيديو 🎬"
     
-    client.send_message(chat_jid, f"*⚡ جاري جلب وإرسال {label} لـ ({query})...*\n*(المقاطع الطويلة قد تستغرق بضع ثوانٍ إضافية)*")
+    client.send_message(chat_jid, f"*⚡ جاري جلب وإرسال {label} لـ ({query})...*")
 
     if query.startswith("http"):
         yt_url, title = query, "مقطع يوتيوب"
@@ -158,39 +121,55 @@ def execute(client, message, args):
         return
 
     ts = int(time.time())
-    if cmd == "صوت":
-        mode, final_path = "ptt", f"yt_ptt_{ts}.ogg"
-    elif is_audio:
-        mode, final_path = "mp3", f"yt_media_{ts}.mp3"
-    else:
-        mode, final_path = "mp4", f"yt_media_{ts}.mp4"
+    ffmpeg_bin = get_ffmpeg_bin()
+    raw_path = f"yt_media_{ts}.{'m4a' if is_audio else 'mp4'}"
+    final_path = raw_path
 
     try:
-        # 1. المحاولة بالضغط المباشر أثناء التنزيل لاستيعاب أي طول
-        success = stream_and_compress(dl_url, final_path, mode)
-        
-        # 2. إذا لم يتوفر ffmpeg، يحمل الملف مباشرة بدون حد أقصى للحجم
-        if not success:
-            cleanup_temp_files()
-            fallback_ext = "mp3" if is_audio else "mp4"
-            final_path = f"yt_media_{ts}.{fallback_ext}"
-            success = download_direct(dl_url, final_path)
+        # تحميل الملف مباشرة بدون قيود على الطول
+        with requests.get(dl_url, headers=get_headers(), stream=True, timeout=(15, 240)) as r:
+            r.raise_for_status()
+            with open(raw_path, "wb") as f:
+                for chunk in r.iter_content(chunk_size=65536):
+                    if chunk:
+                        f.write(chunk)
 
-        if success:
-            if cmd == "صوت" and final_path.endswith(".ogg"):
-                client.send_audio(chat_jid, final_path, ptt=True)
-            elif is_audio:
-                client.send_audio(chat_jid, final_path, ptt=False)
-            else:
-                client.send_video(chat_jid, final_path, caption=f"🎬 *{title[:45]}*")
+        size = os.path.getsize(raw_path) if os.path.exists(raw_path) else 0
+        print(f"Downloaded size: {size / (1024*1024):.2f} MB", flush=True)
+
+        if size < 2000:
+            client.send_message(chat_jid, "*❌ الملف المحمل فارغ.*")
+            return
+
+        if is_audio:
+            # إذا طلب .صوت وكان الحجم صغيراً (أقل من 6MB) نحوله لفويس OGG سليم
+            if cmd == "صوت" and size < 6 * 1024 * 1024 and ffmpeg_bin:
+                ptt_path = f"yt_ptt_{ts}.ogg"
+                subprocess.run([ffmpeg_bin, "-y", "-i", raw_path, "-c:a", "libopus", "-b:a", "32k", ptt_path],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+                if os.path.exists(ptt_path) and os.path.getsize(ptt_path) > 1000:
+                    client.send_audio(chat_jid, ptt_path, ptt=True)
+                    return
+
+            # للمقاطع الصوتية الطويلة أو أمر .اغنية: يرسل كملف صوتي عادي حتى لا يرفضه واتساب
+            client.send_audio(chat_jid, raw_path, ptt=False)
         else:
-            client.send_message(chat_jid, "*❌ تعذر تحميل الملف من الخادم.*")
+            # إذا كان الفيديو كبيراً (أكثر من 25MB) نضغطه قليلاً ليمر في واتساب
+            if size > 25 * 1024 * 1024 and ffmpeg_bin:
+                comp_path = f"yt_dl_{ts}.mp4"
+                subprocess.run([ffmpeg_bin, "-y", "-i", raw_path, "-c:v", "libx264", "-crf", "30", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "64k", comp_path],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+                if os.path.exists(comp_path) and os.path.getsize(comp_path) > 2000:
+                    final_path = comp_path
+
+            client.send_video(chat_jid, final_path, caption=f"🎬 *{title[:45]}*")
+
     except Exception as e:
-        print(f"Download/Send err: {e}", flush=True)
-        client.send_message(chat_jid, "*❌ حدث خطأ أثناء تحميل أو إرسال المقطع.*")
+        print(f"Error in YT: {e}", flush=True)
+        client.send_message(chat_jid, f"*❌ تعذر إرسال المقطع (السبب: {str(e)[:40]}).*")
     finally:
         cleanup_temp_files()
 
 def check_answer(client, message, msg_text):
     return False
-                                      
+            
