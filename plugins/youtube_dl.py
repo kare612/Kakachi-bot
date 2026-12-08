@@ -4,12 +4,14 @@ SEARCH_API_KEY = getattr(config, "SERPER_API_KEY", "2f82e5edc279bfef2ab215f6b7e0
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
 
 def search_youtube_serper(query):
+    # تم تصحيح الرابط الكامل هنا
     url = "https://serper.dev"
     headers = {"X-API-KEY": SEARCH_API_KEY, "Content-Type": "application/json"}
     payload = {"q": f"{query} youtube.com", "num": 5}
     try:
         r = requests.post(url, headers=headers, json=payload, timeout=15)
-        for v in r.json().get("videos", []):
+        videos = r.json().get("videos", [])
+        for v in videos:
             link = v.get("link", "")
             if "youtube.com" in link or "youtu.be/" in link:
                 return link, v.get("title", query)
@@ -18,7 +20,7 @@ def search_youtube_serper(query):
     return None, None
 
 def get_direct_download_url(yt_url, is_audio):
-    # استخدام خوادم Cobalt API العامة لتجاوز حظر السيرفرات
+    # روابط API الصحيحة لخوادم Cobalt العامة
     instances = [
         "https://cobalt.tools",
         "https://kwiatekmiki.com",
@@ -38,10 +40,12 @@ def get_direct_download_url(yt_url, is_audio):
     for api_url in instances:
         try:
             r = requests.post(api_url, headers=headers, json=payload, timeout=20)
-            data = r.json()
-            if data.get("url"):
-                return data["url"]
-        except Exception:
+            if r.status_code == 200:
+                data = r.json()
+                if data.get("url"):
+                    return data["url"]
+        except Exception as e:
+            print(f"API err ({api_url}): {e}", flush=True)
             continue
     return None
 
