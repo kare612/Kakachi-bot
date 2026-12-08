@@ -1,21 +1,13 @@
-import json
-import time
 import requests
-from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
-    DeviceListMetadata,
-    FutureProofMessage,
-    InteractiveMessage,
-    Message,
-    MessageContextInfo,
-)
+import config
 
-# ضع مفتاح Apify الخاص بك هنا (يفضل إنشاء مفتاح جديد للأمان)
+# مفتاح Apify الخاص بك (يفضل إنشاء مفتاح جديد للأمان)
 APIFY_TOKEN = "apify_api_hRjoxTnwR3hvRi4LnHrKq5iuau7n7D1GzNPR"
 
+COMMANDS = ["ايديت", "edit", "ايديت-اختيار"]
 SESSIONS = {}
 
 
-# 1. دالة جلب الفيديوهات من إنستغرام
 def search_instagram_edits(query):
     url = f"https://apify.com{APIFY_TOKEN}"
     hashtag = query.strip().replace("#", "").replace(" ", "_")
@@ -41,11 +33,10 @@ def search_instagram_edits(query):
                 })
         return results
     except Exception as e:
-        print(f"Error fetching Instagram edits: {e}")
+        print(f"⚠️ خطأ في جلب فيديوهات إنستغرام: {e}", flush=True)
         return []
 
 
-# 2. دالة عرض القائمة التفاعلية
 def send_edit_list(client, chat_jid, query, results, prefix, bot_name):
     sid = str(int(time.time()))
     SESSIONS[sid] = results
@@ -90,9 +81,80 @@ def send_edit_list(client, chat_jid, query, results, prefix, bot_name):
     client.send_message(chat_jid, msg)
 
 
-# 3. دالة جلب الفيديو المختار لإرساله للمستخدم
-def get_selected_video(sid, index):
+def download_and_send(client, chat_jid, sid, idx):
     items = SESSIONS.get(sid)
-    if not items or index >= len(items):
-        return None
-    return items[index]
+    if not items or idx < 0 or idx >= len(items):
+        client.send_message(
+            chat_jid, "*⚠️ انتهت صلاحية القائمة، ابحث مرة أخرى.*"
+        )
+        return
+
+    video_data = items[idx]
+    client.send_message(chat_jid, "*⏳ جاري تحميل الفيديو من إنستغرام...*")
+
+    try:
+        res = requests.get(video_data["url"], timeout=30)
+        res.raise_for_status()
+        temp_file = f"temp_edit_{sid}_{idx}.mp4"
+        with open(temp_file, "wb") as f:
+            f.write(res.content)
+
+        client.send_video(
+            chat_jid, temp_file, caption=f"🎬 *{video_data['title']}*"
+        )
+        if os.path.exists(temp_file):
+            os.remove(temp_file)
+    except Exception as e:
+        print(f"⚠️ خطأ في تحميل الفيديو: {e}", flush=True)
+        client.send_message(chat_jid, "*❌ فشل تحميل الفيديو، جرب فيديو آخر.*")
+
+
+def execute(client, message, args):
+    chat_jid = message.Info.MessageSource.Chat
+    prefix = getattr(config, "PREFIX", ".")
+    bot_name = getattr(config, "BOT_NAME", "DOUHA BOT")
+
+    # التحقق مما إذا كان الطلب ناتجاً عن اختيار من القائمة
+    if len(args) >= 2 and args[0].isdigit() and args[1].isdigit():
+        download_and_send(client, chat_jid, args[0], int(args[1]))
+        return
+
+    if not args:
+        client.send_message(
+            chat_jid,
+            f"*⚠️ اكتب اسم الإيديت بعد الأمر، مثال:*\n`{prefix}ايديت رونالدو`",
+        )
+        return
+
+    query = " ".join(args)
+    client.send_message(
+        chat_jid, f"*🔍 جاري البحث عن إيديت ({query}) في إنستغرام...*"
+    )
+
+    results = search_instagram_edits(query)
+    if not results:
+        client.send_message(
+            chat_jid, "*❌ لم أجد فيديوهات إيديت بهذا الاسم، جرب كلمة أخرى.*"
+        )
+        return
+
+    send_edit_list(client, chat_jid, query, results, prefix, bot_name)
+
+
+# التقاط ضغطة المستخدم على القائمة التفاعلية تلقائياً
+def check_answer(client, message, msg_text):
+    msg_obj = (
+        message.Message.deviceSentMessage.message
+        if message.Message.HasField("deviceSentMessage")
+        else message.Message
+    )
+    raw_str = str(msg_obj)
+
+    match = re.search(r"ايديت-اختيار\s+(\d+)\s+(\d+)", raw_str)
+    if match:
+        chat_jid = message.Info.MessageSource.Chat
+        download_and_send(
+            client, chat_jid, match.group(1), int(match.group(2))
+        )
+        return True
+    return False
