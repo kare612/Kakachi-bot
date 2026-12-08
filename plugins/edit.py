@@ -3,60 +3,74 @@ import time
 import requests
 import config
 
+# مفتاح Apify الخاص بك
+APIFY_TOKEN = "apify_api_hRjoxTnwR3hvRi4LnHrKq5iuau7n7D1GzNPR"
+
 COMMANDS = ["ايديت", "edit"]
 
 
-def search_fast_edits(query):
-    domain = "www." + "tikwm" + ".com"
-    url = f"https://{domain}/api/feed/search"
+def search_tiktok_edits(query):
+    d_apify = "api." + "apify" + ".com"
+    p_apify = "/v2/acts/clockworks~tiktok-scraper/run-sync-get-dataset-items"
+    url = f"https://{d_apify}{p_apify}?token={APIFY_TOKEN}"
 
+    # البحث في تيك توك بالكلمة العربية + edit لضمان ظهور فيديوهات إيديت
     payload = {
-        "keywords": f"{query} edit",
-        "count": 10,
-        "cursor": 0,
-        "HD": 1,
+        "searchQueries": [f"{query} edit"],
+        "resultsPerPage": 5,
+        "shouldDownloadVideos": False,
+        "shouldDownloadCovers": False,
     }
 
+    try:
+        response = requests.post(url, json=payload, timeout=45)
+        response.raise_for_status()
+        data = response.json()
+
+        results = []
+        for item in data:
+            # استخراج رابط الفيديو المباشر من تيك توك
+            video_url = item.get("videoUrl") or item.get("mediaUrls", [None])[0]
+            if not video_url and "videoMeta" in item:
+                video_url = item["videoMeta"].get("downloadAddr")
+
+            if video_url:
+                text = item.get("text", "").strip()
+                results.append({
+                    "title": text[:30] if text else f"إيديت {query}",
+                    "url": video_url,
+                })
+            if len(results) >= 3:
+                break
+        return results
+    except Exception as e:
+        print(f"⚠️ خطأ في جلب فيديوهات تيك توك: {e}", flush=True)
+        return []
+
+
+def send_direct_videos(client, chat_jid, query, results):
+    sent_count = 0
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
         )
     }
 
-    try:
-        response = requests.post(url, data=payload, headers=headers, timeout=15)
-        data = response.json()
-        videos = data.get("data", {}).get("videos", [])
-
-        results = []
-        for v in videos:
-            play_url = v.get("play")
-            if play_url:
-                if not play_url.startswith("http"):
-                    play_url = f"https://{domain}{play_url}"
-                title = v.get("title", "").strip()
-                results.append({
-                    "title": title[:30] if title else f"إيديت {query}",
-                    "url": play_url,
-                })
-        return results
-    except Exception as e:
-        print(f"⚠️ خطأ في البحث: {e}", flush=True)
-        return []
-
-
-def send_direct_videos(client, chat_jid, query, results):
-    sent_count = 0
     for i, video_data in enumerate(results):
         if sent_count >= 3:
             break
+        temp_file = f"tt_edit_{int(time.time())}_{sent_count}.mp4"
         try:
-            res = requests.get(video_data["url"], timeout=20)
-            if res.status_code == 200 and len(res.content) > 10000:
-                temp_file = f"fast_edit_{int(time.time())}_{sent_count}.mp4"
+            with requests.get(
+                video_data["url"], headers=headers, stream=True, timeout=25
+            ) as r:
+                r.raise_for_status()
                 with open(temp_file, "wb") as f:
-                    f.write(res.content)
+                    for chunk in r.iter_content(chunk_size=8192):
+                        if chunk:
+                            f.write(chunk)
 
+            if os.path.exists(temp_file) and os.path.getsize(temp_file) > 10000:
                 client.send_video(
                     chat_jid,
                     temp_file,
@@ -64,11 +78,13 @@ def send_direct_videos(client, chat_jid, query, results):
                 )
                 sent_count += 1
 
-                if os.path.exists(temp_file):
-                    os.remove(temp_file)
-                time.sleep(0.5)
+            if os.path.exists(temp_file):
+                os.remove(temp_file)
+            time.sleep(0.5)
         except Exception as e:
-            print(f"⚠️ خطأ في إرسال الفيديو {i + 1}: {e}", flush=True)
+            print(f"⚠️ خطأ في إرسال فيديو تيك توك {i + 1}: {e}", flush=True)
+            if os.path.exists(temp_file):
+                os.remove(temp_file)
 
 
 def execute(client, message, args):
@@ -84,13 +100,14 @@ def execute(client, message, args):
 
     query = " ".join(args)
     client.send_message(
-        chat_jid, f"*⚡ جاري جلب 3 فيديوهات إيديت لـ ({query})...*"
+        chat_jid, f"*⚡ جاري جلب 3 فيديوهات إيديت لـ ({query}) من تيك توك...*"
     )
 
-    results = search_fast_edits(query)
+    results = search_tiktok_edits(query)
     if not results:
         client.send_message(
-            chat_jid, "*❌ لم أجد فيديوهات بهذا الاسم، جرب كلمة أخرى.*"
+            chat_jid,
+            "*❌ لم أجد فيديوهات إيديت بهذا الاسم في تيك توك، جرب كلمة أخرى.*",
         )
         return
 
