@@ -23,37 +23,25 @@ def search_youtube_serper(query):
         print(f"YT Search err: {e}", flush=True)
     return None, None
 
-def get_yt_from_apify(yt_url, is_audio=False):
-    # استخدام أداة Apify لتحميل الفيديو/الصوت من يوتيوب بدون حظر IP الاستضافة
+def get_direct_media_apify(yt_url, is_audio=False):
+    # تشغيل أداة تحميل يوتيوب المباشر عبر Apify
     d_apify = "api" + "." + "apify" + "." + "com"
-    p_apify = "/v2/acts/streamers~youtube-scraper/run-sync-get-dataset-items"
+    p_apify = "/v2/acts/curious_coder~youtube-downloader/run-sync-get-dataset-items"
     url = f"https://{d_apify}{p_apify}?token={APIFY_TOKEN}"
     
     payload = {
-        "startUrls": [{"url": yt_url}],
-        "maxResults": 1,
-        "downloadSubtitles": False,
-        "hasCC": False,
-        "hasLocation": False,
-        "hasSubtitles": False,
-        "is360": False,
-        "is3D": False,
-        "is4K": False,
-        "isHD": False,
-        "isHDR": False,
-        "isLive": False,
-        "isVR180": False,
-        "saveSubsToKVS": False
+        "urls": [yt_url],
+        "quality": "lowest" if is_audio else "720p",
+        "format": "mp3" if is_audio else "mp4"
     }
     try:
         r = requests.post(url, json=payload, timeout=90)
         data = r.json()
         if data and isinstance(data, list):
             item = data[0]
-            # جلب رابط التحميل المباشر إن توفر
-            return item.get("url") or item.get("downloadUrl")
+            return item.get("downloadUrl") or item.get("url")
     except Exception as e:
-        print(f"Apify YT err: {e}", flush=True)
+        print(f"Apify YT DL err: {e}", flush=True)
     return None
 
 def execute(client, message, args):
@@ -83,41 +71,36 @@ def execute(client, message, args):
         client.send_message(chat_jid, "*❌ لم أجد مقطعاً بهذا الاسم في يوتيوب.*")
         return
 
-    # استخدام Y2Mate / SaveFrom API مفتوح وخفيف للتحميل السريع
-    try:
-        d_api = "api" + "." + "vevioz" + "." + "com"
-        vid_id_match = re.search(r"(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})", yt_url)
-        vid_id = vid_id_match.group(1) if vid_id_match else ""
-        
-        if vid_id:
-            fmt = "mp3" if is_audio else "mp4"
-            check_url = f"https://{d_api}/api/button/{fmt}/{vid_id}"
-            html = requests.get(check_url, headers=HEADERS, timeout=20).text
-            links = re.findall(r'href="(https?://[^"]+)"', html)
-            dl_url = next((l for l in links if "download" in l or ".mp" in l or "cdn" in l), None)
-            
-            if dl_url:
-                ext = "mp3" if is_audio else "mp4"
-                temp_file = f"yt_{int(time.time())}.{ext}"
-                with requests.get(dl_url, headers=HEADERS, stream=True, timeout=60) as r:
-                    r.raise_for_status()
-                    with open(temp_file, "wb") as f:
-                        for chunk in r.iter_content(16384):
-                            if chunk:
-                                f.write(chunk)
-                
-                if os.path.exists(temp_file) and os.path.getsize(temp_file) > 5000:
-                    if is_audio:
-                        client.send_audio(chat_jid, temp_file, ptt=(cmd == "صوت"))
-                    else:
-                        client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
-                    os.remove(temp_file)
-                    return
-    except Exception as e:
-        print(f"Vevioz err: {e}", flush=True)
+    dl_url = get_direct_media_apify(yt_url, is_audio=is_audio)
+    if not dl_url:
+        client.send_message(chat_jid, f"*❌ تعذر سحب الملف من الخادم، الرابط المباشر:*\n{yt_url}")
+        return
 
-    client.send_message(chat_jid, f"*🎬 تم العثور على المقطع في يوتيوب:*\n📌 *{title}*\n🔗 {yt_url}")
+    ext = "mp3" if is_audio else "mp4"
+    temp_file = f"yt_dl_{int(time.time())}.{ext}"
+
+    try:
+        with requests.get(dl_url, headers=HEADERS, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            with open(temp_file, "wb") as f:
+                for chunk in r.iter_content(16384):
+                    if chunk:
+                        f.write(chunk)
+
+        if os.path.exists(temp_file) and os.path.getsize(temp_file) > 5000:
+            if is_audio:
+                client.send_audio(chat_jid, temp_file, ptt=(cmd == "صوت"))
+            else:
+                client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
+        else:
+            client.send_message(chat_jid, "*❌ الملف المحمل فارغ، جرب مقطعاً آخر.*")
+    except Exception as e:
+        print(f"Send err: {e}", flush=True)
+        client.send_message(chat_jid, "*❌ حدث خطأ أثناء الإرسال.*")
+    finally:
+        if os.path.exists(temp_file):
+            os.remove(temp_file)
 
 def check_answer(client, message, msg_text):
     return False
-    
+        
