@@ -94,4 +94,4 @@ def execute(client, message, args):
 
 def check_answer(client, message, msg_text):
     return False
-    
+        
