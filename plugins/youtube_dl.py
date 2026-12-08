@@ -1,9 +1,9 @@
 import os, re, time, requests, config
+from pytubefix import YouTube
 
 SEARCH_API_KEY = "2f82e5edc279bfef2ab215f6b7e08583e5217ca5"
 
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 def search_youtube_serper(query):
     dom = "google" + "." + "serper" + "." + "dev"
@@ -22,34 +22,6 @@ def search_youtube_serper(query):
         print(f"YT Search err: {e}", flush=True)
     return None, None
 
-def get_download_link_cobalt(yt_url, is_audio=False):
-    instances = [
-        "api" + "." + "cobalt" + "." + "tools",
-        "cobalt-api" + "." + "kwiatekmiki" + "." + "com",
-        "api" + "." + "cobalt" + "." + "best"
-    ]
-    payload = {
-        "url": yt_url,
-        "downloadMode": "audio" if is_audio else "auto",
-        "audioFormat": "mp3",
-        "videoQuality": "720"
-    }
-    headers = {
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-        "User-Agent": "DouhaBot/2.0"
-    }
-    for inst in instances:
-        try:
-            r = requests.post(f"https://{inst}/", json=payload, headers=headers, timeout=25)
-            data = r.json()
-            dl_url = data.get("url")
-            if dl_url:
-                return dl_url
-        except Exception as e:
-            print(f"Cobalt ({inst}) err: {e}", flush=True)
-    return None
-
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     prefix = getattr(config, "PREFIX", ".")
@@ -59,7 +31,7 @@ def execute(client, message, args):
     cmd = raw.strip()[len(prefix):].split()[0].lower()
 
     if not args:
-        client.send_message(chat_jid, f"*⚠️ اكتب اسم المقطع بعد الأمر، مثال:*\n`{prefix}{cmd} غابيمارو`")
+        client.send_message(chat_jid, f"*⚠️ اكتب اسم المقطع بعد الأمر، مثال:*\n`{prefix}{cmd} غبيمارو`")
         return
 
     query = " ".join(args)
@@ -77,35 +49,39 @@ def execute(client, message, args):
         client.send_message(chat_jid, "*❌ لم أجد مقطعاً بهذا الاسم في يوتيوب.*")
         return
 
-    dl_url = get_download_link_cobalt(yt_url, is_audio=is_audio)
-    if not dl_url:
-        client.send_message(chat_jid, f"*❌ تعذر التحميل المباشر من الخادم، هذا رابط المقطع:*\n{yt_url}")
-        return
-
-    ext = "mp3" if is_audio else "mp4"
-    temp_file = f"yt_media_{int(time.time())}.{ext}"
-
+    temp_file = None
     try:
-        with requests.get(dl_url, headers=HEADERS, stream=True, timeout=60) as r:
-            r.raise_for_status()
-            with open(temp_file, "wb") as f:
-                for chunk in r.iter_content(16384):
-                    if chunk:
-                        f.write(chunk)
+        # استخدام عميل ANDROID_VR أو IOS في pytubefix لتجاوز حظر IP السيرفر السحابي
+        yt = YouTube(yt_url, client="ANDROID_VR")
+        title = yt.title or title
+        
+        if yt.length and yt.length > 1800:
+            client.send_message(chat_jid, "*⚠️ المقطع طويل جداً (أكثر من 30 دقيقة).*")
+            return
 
-        if os.path.exists(temp_file) and os.path.getsize(temp_file) > 5000:
-            if is_audio:
+        base_name = f"yt_{int(time.time())}"
+        if is_audio:
+            stream = yt.streams.get_audio_only()
+            temp_file = stream.download(output_path=".", filename=f"{base_name}.m4a")
+            if temp_file and os.path.exists(temp_file):
                 client.send_audio(chat_jid, temp_file, ptt=(cmd == "صوت"))
-            else:
-                client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
         else:
-            client.send_message(chat_jid, "*❌ الملف المحمل فارغ، جرب مقطعاً آخر.*")
+            stream = yt.streams.filter(progressive=True, file_extension="mp4").order_by("resolution").desc().first()
+            if not stream:
+                stream = yt.streams.get_highest_resolution()
+            temp_file = stream.download(output_path=".", filename=f"{base_name}.mp4")
+            if temp_file and os.path.exists(temp_file):
+                client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
+
     except Exception as e:
-        print(f"Send err: {e}", flush=True)
-        client.send_message(chat_jid, "*❌ حدث خطأ أثناء إرسال الملف في واتساب.*")
+        print(f"Pytubefix err: {e}", flush=True)
+        client.send_message(chat_jid, f"*❌ تعذر التحميل المباشر، رابط المقطع:*\n{yt_url}")
     finally:
-        if os.path.exists(temp_file):
-            os.remove(temp_file)
+        if temp_file and os.path.exists(temp_file):
+            try:
+                os.remove(temp_file)
+            except Exception:
+                pass
 
 def check_answer(client, message, msg_text):
     return False
