@@ -1,6 +1,7 @@
 import os, re, time, requests, config
 
 SEARCH_API_KEY = "2f82e5edc279bfef2ab215f6b7e08583e5217ca5"
+APIFY_TOKEN = "apify_api_hRjoxTnwR3hvRi4LnHrKq5iuau7n7D1GzNPR"
 
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
@@ -22,25 +23,37 @@ def search_youtube_serper(query):
         print(f"YT Search err: {e}", flush=True)
     return None, None
 
-def get_yt_media_api(yt_url, is_audio=False):
-    # استخدام API خفيف للتحميل المباشر بدون تثبيت أي مكتبات على السيرفر
-    fmt = "mp3" if is_audio else "720"
-    dom = "p" + "." + "oceansaver" + "." + "in"
-    api_url = f"https://{dom}/ajax/download.php?format={fmt}&url={requests.utils.quote(yt_url)}&api=dfcb6d76f2f6a9894gjkege8a4ab232222"
+def get_yt_from_apify(yt_url, is_audio=False):
+    # استخدام أداة Apify لتحميل الفيديو/الصوت من يوتيوب بدون حظر IP الاستضافة
+    d_apify = "api" + "." + "apify" + "." + "com"
+    p_apify = "/v2/acts/streamers~youtube-scraper/run-sync-get-dataset-items"
+    url = f"https://{d_apify}{p_apify}?token={APIFY_TOKEN}"
+    
+    payload = {
+        "startUrls": [{"url": yt_url}],
+        "maxResults": 1,
+        "downloadSubtitles": False,
+        "hasCC": False,
+        "hasLocation": False,
+        "hasSubtitles": False,
+        "is360": False,
+        "is3D": False,
+        "is4K": False,
+        "isHD": False,
+        "isHDR": False,
+        "isLive": False,
+        "isVR180": False,
+        "saveSubsToKVS": False
+    }
     try:
-        r = requests.get(api_url, headers=HEADERS, timeout=20).json()
-        task_id = r.get("id")
-        if not task_id:
-            return None
-        
-        prog_url = f"https://{dom}/ajax/progress.php?id={task_id}"
-        for _ in range(15):
-            time.sleep(2)
-            pr = requests.get(prog_url, headers=HEADERS, timeout=15).json()
-            if pr.get("success") == 1 and pr.get("download_url"):
-                return pr.get("download_url")
+        r = requests.post(url, json=payload, timeout=90)
+        data = r.json()
+        if data and isinstance(data, list):
+            item = data[0]
+            # جلب رابط التحميل المباشر إن توفر
+            return item.get("url") or item.get("downloadUrl")
     except Exception as e:
-        print(f"YT API err: {e}", flush=True)
+        print(f"Apify YT err: {e}", flush=True)
     return None
 
 def execute(client, message, args):
@@ -70,35 +83,40 @@ def execute(client, message, args):
         client.send_message(chat_jid, "*❌ لم أجد مقطعاً بهذا الاسم في يوتيوب.*")
         return
 
-    dl_url = get_yt_media_api(yt_url, is_audio=is_audio)
-    if not dl_url:
-        client.send_message(chat_jid, f"*❌ تعذر التحميل المباشر، رابط المقطع:*\n{yt_url}")
-        return
-
-    ext = "mp3" if is_audio else "mp4"
-    temp_file = f"yt_{int(time.time())}.{ext}"
-
+    # استخدام Y2Mate / SaveFrom API مفتوح وخفيف للتحميل السريع
     try:
-        with requests.get(dl_url, headers=HEADERS, stream=True, timeout=60) as r:
-            r.raise_for_status()
-            with open(temp_file, "wb") as f:
-                for chunk in r.iter_content(16384):
-                    if chunk:
-                        f.write(chunk)
-
-        if os.path.exists(temp_file) and os.path.getsize(temp_file) > 5000:
-            if is_audio:
-                client.send_audio(chat_jid, temp_file, ptt=(cmd == "صوت"))
-            else:
-                client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
-        else:
-            client.send_message(chat_jid, "*❌ الملف المحمل فارغ.*")
+        d_api = "api" + "." + "vevioz" + "." + "com"
+        vid_id_match = re.search(r"(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})", yt_url)
+        vid_id = vid_id_match.group(1) if vid_id_match else ""
+        
+        if vid_id:
+            fmt = "mp3" if is_audio else "mp4"
+            check_url = f"https://{d_api}/api/button/{fmt}/{vid_id}"
+            html = requests.get(check_url, headers=HEADERS, timeout=20).text
+            links = re.findall(r'href="(https?://[^"]+)"', html)
+            dl_url = next((l for l in links if "download" in l or ".mp" in l or "cdn" in l), None)
+            
+            if dl_url:
+                ext = "mp3" if is_audio else "mp4"
+                temp_file = f"yt_{int(time.time())}.{ext}"
+                with requests.get(dl_url, headers=HEADERS, stream=True, timeout=60) as r:
+                    r.raise_for_status()
+                    with open(temp_file, "wb") as f:
+                        for chunk in r.iter_content(16384):
+                            if chunk:
+                                f.write(chunk)
+                
+                if os.path.exists(temp_file) and os.path.getsize(temp_file) > 5000:
+                    if is_audio:
+                        client.send_audio(chat_jid, temp_file, ptt=(cmd == "صوت"))
+                    else:
+                        client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
+                    os.remove(temp_file)
+                    return
     except Exception as e:
-        print(f"Send err: {e}", flush=True)
-        client.send_message(chat_jid, "*❌ حدث خطأ أثناء الإرسال.*")
-    finally:
-        if os.path.exists(temp_file):
-            os.remove(temp_file)
+        print(f"Vevioz err: {e}", flush=True)
+
+    client.send_message(chat_jid, f"*🎬 تم العثور على المقطع في يوتيوب:*\n📌 *{title}*\n🔗 {yt_url}")
 
 def check_answer(client, message, msg_text):
     return False
