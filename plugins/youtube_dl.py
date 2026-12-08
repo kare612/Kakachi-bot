@@ -1,7 +1,7 @@
 import os, re, time, requests, yt_dlp, config
 
-# مفتاح البحث الخاص بك (Serper Google API)
-SEARCH_API_KEY = "2f82e5edc279bfef2ab215f6b7e08583e5217ca5"
+# مفتاح البحث الخاص بك (يُفضل نقله لملف config وتغييره للأمان)
+SEARCH_API_KEY = getattr(config, "SERPER_API_KEY", "2f82e5edc279bfef2ab215f6b7e08583e5217ca5")
 
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
 
@@ -49,20 +49,23 @@ def execute(client, message, args):
         client.send_message(chat_jid, "*❌ لم أجد مقطعاً بهذا الاسم في يوتيوب.*")
         return
 
-    base_name = f"yt_tv_{int(time.time())}"
+    base_name = f"yt_dl_{int(time.time())}"
     ydl_opts = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
         "outtmpl": f"{base_name}.%(ext)s",
         "format": "bestaudio[ext=m4a]/bestaudio/best" if is_audio else "best[ext=mp4][height<=720]/best[ext=mp4]/best",
-        # استخدام عميل التلفاز لتجاوز حظر الروبوت على الاستضافات السحابية
         "extractor_args": {
             "youtube": {
-                "player_client": ["tv_embedded", "mediaconnect", "android_testsuite"]
+                "player_client": ["ios", "web_creator", "android"]
             }
         }
     }
+
+    # تفعيل الكوكيز تلقائياً في حال وجود ملف cookies.txt في مسار البوت
+    if os.path.exists("cookies.txt"):
+        ydl_opts["cookiefile"] = "cookies.txt"
 
     downloaded_file = None
     try:
@@ -79,7 +82,7 @@ def execute(client, message, args):
         else:
             client.send_message(chat_jid, "*❌ تعذر تحميل الملف من يوتيوب، جرب مقطعاً آخر.*")
     except Exception as e:
-        print(f"YT TV err: {e}", flush=True)
+        print(f"YT DL err: {e}", flush=True)
         client.send_message(chat_jid, "*❌ يوتيوب حظر التحميل المباشر لهذا المقطع على السيرفر.*")
     finally:
         for f in os.listdir("."):
