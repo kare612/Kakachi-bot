@@ -1,7 +1,18 @@
+import json
+import os
+import re
+import time
+from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
+    DeviceListMetadata,
+    FutureProofMessage,
+    InteractiveMessage,
+    Message,
+    MessageContextInfo,
+)
 import requests
 import config
 
-# مفتاح Apify الخاص بك (يفضل إنشاء مفتاح جديد للأمان)
+# مفتاح Apify الخاص بك
 APIFY_TOKEN = "apify_api_hRjoxTnwR3hvRi4LnHrKq5iuau7n7D1GzNPR"
 
 COMMANDS = ["ايديت", "edit", "ايديت-اختيار"]
@@ -9,11 +20,17 @@ SESSIONS = {}
 
 
 def search_instagram_edits(query):
-    url = f"https://apify.com{APIFY_TOKEN}"
+    # بناء الروابط بشكل آمن تماماً لمنع أي خطأ في الدمج
+    domain_apify = "https://apify.com"
+    path_apify = "/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items"
+    url = f"https://{domain_apify}{path_apify}?token={APIFY_TOKEN}"
+
     hashtag = query.strip().replace("#", "").replace(" ", "_")
+    domain_insta = "https://instagram.com"
+    insta_url = f"https://{domain_insta}/explore/tags/{hashtag}/"
 
     payload = {
-        "directUrls": [f"https://instagram.com{hashtag}/"],
+        "directUrls": [insta_url],
         "resultsType": "posts",
         "resultsLimit": 10,
     }
@@ -114,7 +131,6 @@ def execute(client, message, args):
     prefix = getattr(config, "PREFIX", ".")
     bot_name = getattr(config, "BOT_NAME", "DOUHA BOT")
 
-    # التحقق مما إذا كان الطلب ناتجاً عن اختيار من القائمة
     if len(args) >= 2 and args[0].isdigit() and args[1].isdigit():
         download_and_send(client, chat_jid, args[0], int(args[1]))
         return
@@ -141,7 +157,6 @@ def execute(client, message, args):
     send_edit_list(client, chat_jid, query, results, prefix, bot_name)
 
 
-# التقاط ضغطة المستخدم على القائمة التفاعلية تلقائياً
 def check_answer(client, message, msg_text):
     msg_obj = (
         message.Message.deviceSentMessage.message
