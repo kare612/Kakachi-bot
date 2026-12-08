@@ -1,9 +1,9 @@
 import os, re, time, requests, config
-from pytubefix import YouTube
 
 SEARCH_API_KEY = "2f82e5edc279bfef2ab215f6b7e08583e5217ca5"
 
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 def search_youtube_serper(query):
     dom = "google" + "." + "serper" + "." + "dev"
@@ -21,6 +21,27 @@ def search_youtube_serper(query):
     except Exception as e:
         print(f"YT Search err: {e}", flush=True)
     return None, None
+
+def get_yt_media_api(yt_url, is_audio=False):
+    # استخدام API خفيف للتحميل المباشر بدون تثبيت أي مكتبات على السيرفر
+    fmt = "mp3" if is_audio else "720"
+    dom = "p" + "." + "oceansaver" + "." + "in"
+    api_url = f"https://{dom}/ajax/download.php?format={fmt}&url={requests.utils.quote(yt_url)}&api=dfcb6d76f2f6a9894gjkege8a4ab232222"
+    try:
+        r = requests.get(api_url, headers=HEADERS, timeout=20).json()
+        task_id = r.get("id")
+        if not task_id:
+            return None
+        
+        prog_url = f"https://{dom}/ajax/progress.php?id={task_id}"
+        for _ in range(15):
+            time.sleep(2)
+            pr = requests.get(prog_url, headers=HEADERS, timeout=15).json()
+            if pr.get("success") == 1 and pr.get("download_url"):
+                return pr.get("download_url")
+    except Exception as e:
+        print(f"YT API err: {e}", flush=True)
+    return None
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
@@ -49,39 +70,35 @@ def execute(client, message, args):
         client.send_message(chat_jid, "*❌ لم أجد مقطعاً بهذا الاسم في يوتيوب.*")
         return
 
-    temp_file = None
-    try:
-        # استخدام عميل ANDROID_VR أو IOS في pytubefix لتجاوز حظر IP السيرفر السحابي
-        yt = YouTube(yt_url, client="ANDROID_VR")
-        title = yt.title or title
-        
-        if yt.length and yt.length > 1800:
-            client.send_message(chat_jid, "*⚠️ المقطع طويل جداً (أكثر من 30 دقيقة).*")
-            return
-
-        base_name = f"yt_{int(time.time())}"
-        if is_audio:
-            stream = yt.streams.get_audio_only()
-            temp_file = stream.download(output_path=".", filename=f"{base_name}.m4a")
-            if temp_file and os.path.exists(temp_file):
-                client.send_audio(chat_jid, temp_file, ptt=(cmd == "صوت"))
-        else:
-            stream = yt.streams.filter(progressive=True, file_extension="mp4").order_by("resolution").desc().first()
-            if not stream:
-                stream = yt.streams.get_highest_resolution()
-            temp_file = stream.download(output_path=".", filename=f"{base_name}.mp4")
-            if temp_file and os.path.exists(temp_file):
-                client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
-
-    except Exception as e:
-        print(f"Pytubefix err: {e}", flush=True)
+    dl_url = get_yt_media_api(yt_url, is_audio=is_audio)
+    if not dl_url:
         client.send_message(chat_jid, f"*❌ تعذر التحميل المباشر، رابط المقطع:*\n{yt_url}")
+        return
+
+    ext = "mp3" if is_audio else "mp4"
+    temp_file = f"yt_{int(time.time())}.{ext}"
+
+    try:
+        with requests.get(dl_url, headers=HEADERS, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            with open(temp_file, "wb") as f:
+                for chunk in r.iter_content(16384):
+                    if chunk:
+                        f.write(chunk)
+
+        if os.path.exists(temp_file) and os.path.getsize(temp_file) > 5000:
+            if is_audio:
+                client.send_audio(chat_jid, temp_file, ptt=(cmd == "صوت"))
+            else:
+                client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
+        else:
+            client.send_message(chat_jid, "*❌ الملف المحمل فارغ.*")
+    except Exception as e:
+        print(f"Send err: {e}", flush=True)
+        client.send_message(chat_jid, "*❌ حدث خطأ أثناء الإرسال.*")
     finally:
-        if temp_file and os.path.exists(temp_file):
-            try:
-                os.remove(temp_file)
-            except Exception:
-                pass
+        if os.path.exists(temp_file):
+            os.remove(temp_file)
 
 def check_answer(client, message, msg_text):
     return False
