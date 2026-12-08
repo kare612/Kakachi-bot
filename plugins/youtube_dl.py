@@ -1,25 +1,55 @@
-import os, re, time, yt_dlp, config
+import os, re, time, requests, config
+
+# مفتاح البحث الخاص بك (Serper Google API)
+SEARCH_API_KEY = "2f82e5edc279bfef2ab215f6b7e08583e5217ca5"
 
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
-def get_ydl_opts(is_audio=False, out_name="media"):
-    opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "outtmpl": f"{out_name}.%(ext)s",
-        # تجاوز حظر يوتيوب على الاستضافات السحابية عبر محاكاة تطبيقات الهواتف
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["android", "ios", "web"]
-            }
-        }
+def search_youtube_serper(query):
+    # البحث في يوتيوب عبر جوجل API لتجنب حظر السيرفر
+    dom = "google" + "." + "serper" + "." + "dev"
+    url = f"https://{dom}/videos"
+    headers = {"X-API-KEY": SEARCH_API_KEY, "Content-Type": "application/json"}
+    payload = {"q": f"{query} site:youtube.com", "num": 5}
+    try:
+        r = requests.post(url, headers=headers, json=payload, timeout=15)
+        videos = r.json().get("videos", [])
+        for v in videos:
+            link = v.get("link", "")
+            if "https://youtube.com" in link or "youtu.be/" in link:
+                return link, v.get("title", query)
+    except Exception as e:
+        print(f"YT Search err: {e}", flush=True)
+    return None, None
+
+def get_download_link_cobalt(yt_url, is_audio=False):
+    # استخدام خوادم التحميل السحابية المفتوحة لتجاوز حظر IP الاستضافة
+    instances = [
+        "api" + "." + "cobalt" + "." + "tools",
+        "cobalt-api" + "." + "kwiatekmiki" + "." + "com"
+    ]
+    payload = {
+        "url": yt_url,
+        "downloadMode": "audio" if is_audio else "auto",
+        "audioFormat": "mp3",
+        "videoQuality": "720"
     }
-    if is_audio:
-        opts["format"] = "bestaudio[ext=m4a]/bestaudio/best"
-    else:
-        opts["format"] = "best[ext=mp4][height<=720]/best[ext=mp4]/best"
-    return opts
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": "DouhaBot/1.0"
+    }
+    for inst in instances:
+        try:
+            r = requests.post(f"https://{inst}/", json=payload, headers=headers, timeout=25)
+            data = r.json()
+            dl_url = data.get("url")
+            if dl_url:
+                return dl_url
+        except Exception as e:
+            print(f"Cobalt ({inst}) err: {e}", flush=True)
+    return None
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
@@ -30,61 +60,56 @@ def execute(client, message, args):
     cmd = raw.strip()[len(prefix):].split()[0].lower()
 
     if not args:
-        client.send_message(chat_jid, f"*⚠️ اكتب اسم أو رابط المقطع بعد الأمر، مثال:*\n`{prefix}{cmd} سورة الكهف`")
+        client.send_message(chat_jid, f"*⚠️ اكتب اسم المقطع بعد الأمر، مثال:*\n`{prefix}{cmd} غابيمارو`")
         return
 
     query = " ".join(args)
-    is_url = query.startswith("http")
-    search_target = query if is_url else f"ytsearch1:{query}"
-    
     is_audio = cmd in ["صوت", "اغنية", "أغنية"]
-    media_type_ar = "الصوت 🎵" if is_audio else "الفيديو 🎬"
+    label = "الصوت 🎵" if is_audio else "الفيديو 🎬"
     
-    client.send_message(chat_jid, f"*⏳ جاري البحث وتحميل {media_type_ar} من يوتيوب...*")
-    
-    base_name = f"yt_{int(time.time())}"
-    opts = get_ydl_opts(is_audio=is_audio, out_name=base_name)
-    downloaded_file = None
+    client.send_message(chat_jid, f"*⚡ جاري البحث وتحميل {label} لـ ({query})...*")
+
+    # 1. جلب رابط يوتيوب الحقيقي
+    if query.startswith("http"):
+        yt_url, title = query, "مقطع يوتيوب"
+    else:
+        yt_url, title = search_youtube_serper(query)
+
+    if not yt_url:
+        client.send_message(chat_jid, "*❌ لم أجد مقطعاً بهذا الاسم في يوتيوب.*")
+        return
+
+    # 2. جلب رابط التحميل المباشر بدون حظر
+    dl_url = get_download_link_cobalt(yt_url, is_audio=is_audio)
+    if not dl_url:
+        client.send_message(chat_jid, f"*❌ تعذر التحميل المباشر من الخادم، هذا رابط المقطع:*\n{yt_url}")
+        return
+
+    ext = "mp3" if is_audio else "mp4"
+    temp_file = f"yt_media_{int(time.time())}.{ext}"
 
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(search_target, download=True)
-            if "entries" in info:
-                if not info["entries"]:
-                    client.send_message(chat_jid, "*❌ لم أجد نتائج في يوتيوب بهذا الاسم.*")
-                    return
-                info = info["entries"][0]
-            
-            downloaded_file = ydl.prepare_filename(info)
-            title = info.get("title", query)[:45]
-            duration = info.get("duration", 0)
-            
-            if duration and duration > 1800:
-                client.send_message(chat_jid, "*⚠️ المقطع طويل جداً (أكثر من 30 دقيقة)، يرجى اختيار مقطع أقصر.*")
-                return
+        with requests.get(dl_url, headers=HEADERS, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            with open(temp_file, "wb") as f:
+                for chunk in r.iter_content(16384):
+                    if chunk:
+                        f.write(chunk)
 
-        if downloaded_file and os.path.exists(downloaded_file):
+        if os.path.exists(temp_file) and os.path.getsize(temp_file) > 5000:
             if is_audio:
-                # إرسال كملف صوتي / أغنية
-                client.send_audio(chat_jid, downloaded_file, ptt=(cmd == "صوت"))
+                client.send_audio(chat_jid, temp_file, ptt=(cmd == "صوت"))
             else:
-                # إرسال كفيديو
-                client.send_video(chat_jid, downloaded_file, caption=f"🎬 *{title}*")
+                client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
         else:
-            client.send_message(chat_jid, "*❌ تعذر العثور على الملف بعد التحميل.*")
-
+            client.send_message(chat_jid, "*❌ الملف المحمل فارغ، جرب مقطعاً آخر.*")
     except Exception as e:
-        print(f"⚠️ خطأ في يوتيوب ({cmd}): {e}", flush=True)
-        client.send_message(chat_jid, "*❌ فشل التحميل من يوتيوب، قد يكون المقطع محمياً أو طويلاً جداً.*")
+        print(f"Send err: {e}", flush=True)
+        client.send_message(chat_jid, "*❌ حدث خطأ أثناء إرسال الملف في واتساب.*")
     finally:
-        # تنظيف الملفات المؤقتة لحماية مساحة الاستضافة
-        for f in os.listdir("."):
-            if f.startswith(base_name):
-                try:
-                    os.remove(f)
-                except Exception:
-                    pass
+        if os.path.exists(temp_file):
+            os.remove(temp_file)
 
 def check_answer(client, message, msg_text):
     return False
-  
+    
