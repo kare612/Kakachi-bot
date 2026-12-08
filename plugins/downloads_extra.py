@@ -6,36 +6,49 @@ from bs4 import BeautifulSoup
 import yt_dlp
 import config
 
-COMMANDS = ["صورة", "صور", "بينتريست", "بنترست", "تويتر", "ميديا_فاير", "ميديافاير", "تطبيق"]
+COMMANDS = ["صورة", "صوره", "صور", "بينتريست", "بنترست", "تويتر", "ميديا_فاير", "ميديافاير", "تطبيق"]
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+    "Accept-Language": "ar,en-US;q=0.9,en;q=0.8"
 }
 
-def search_images_ddg(query, is_pinterest=False):
+def search_images_bing(query, is_pinterest=False):
     search_q = f"{query} pinterest" if is_pinterest else query
-    ddg_domain = "duckduckgo." + "com"
+    domain = "www." + "bing" + ".com"
+    url = f"https://{domain}/images/search?q={requests.utils.quote(search_q)}&form=HDRSC2"
     try:
-        res = requests.post(f"https://{ddg_domain}/", data={"q": search_q}, headers=HEADERS, timeout=15)
-        vqd_match = re.search(r'vqd=[\'"]([^\'"]+)[\'"]', res.text)
-        if not vqd_match:
-            return []
-        
-        vqd = vqd_match.group(1)
-        params = {
-            "l": "wt-wt",
-            "o": "json",
-            "q": search_q,
-            "vqd": vqd,
-            "f": ",,,",
-            "p": "1"
-        }
-        img_res = requests.get(f"https://{ddg_domain}/i.js", params=params, headers=HEADERS, timeout=15)
-        data = img_res.json()
-        return [item["image"] for item in data.get("results", [])[:3]]
+        res = requests.get(url, headers=HEADERS, timeout=15)
+        urls = re.findall(r'"murl":"(https?://[^"]+)"', res.text)
+        clean_urls = [u for u in urls if not u.endswith((".svg", ".gif"))]
+        return clean_urls[:5]
     except Exception as e:
         print(f"⚠️ خطأ في جلب الصور: {e}", flush=True)
         return []
+
+def search_apk_aptoide(app_name):
+    domain = "ws75." + "aptoide" + ".com"
+    url = f"https://{domain}/api/7/apps/search/query={requests.utils.quote(app_name)}/limit=1"
+    try:
+        res = requests.get(url, headers=HEADERS, timeout=15)
+        data = res.json()
+        datalist = data.get("datalist", {}).get("list", [])
+        if not datalist:
+            return None
+        app = datalist[0]
+        title = app.get("name", app_name)
+        size_mb = round(app.get("size", 0) / (1024 * 1024), 1)
+        ver = app.get("file", {}).get("vername", "أحدث إصدار")
+        dl_link = app.get("file", {}).get("path", "")
+        return {
+            "title": title,
+            "size": f"{size_mb} MB",
+            "version": ver,
+            "link": dl_link
+        }
+    except Exception as e:
+        print(f"⚠️ خطأ في البحث عن التطبيق: {e}", flush=True)
+        return None
 
 def download_twitter(url):
     ydl_opts = {
@@ -67,23 +80,6 @@ def get_mediafire_info(url):
         print(f"⚠️ خطأ في ميديا فاير: {e}", flush=True)
         return None, None
 
-def search_apk_apkpure(app_name):
-    apk_domain = "apkpure." + "com"
-    try:
-        search_url = f"https://{apk_domain}/search?q={requests.utils.quote(app_name)}"
-        res = requests.get(search_url, headers=HEADERS, timeout=15)
-        soup = BeautifulSoup(res.text, "html.parser")
-        first_app = soup.select_one("a.first-info") or soup.select_one("div.search-dl a") or soup.select_one("a.dd")
-        if not first_app:
-            return None
-        title = first_app.get("title") or app_name
-        href = first_app.get("href", "")
-        link = href if href.startswith("http") else f"https://{apk_domain}{href}"
-        return {"title": title, "link": link}
-    except Exception as e:
-        print(f"⚠️ خطأ في البحث عن التطبيق: {e}", flush=True)
-        return None
-
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     prefix = getattr(config, "PREFIX", ".")
@@ -93,9 +89,9 @@ def execute(client, message, args):
     cmd = raw_text.strip()[len(prefix):].split()[0].lower()
 
     # 1. أمر صورة & بينتريست
-    if cmd in ["صورة", "صور", "بينتريست", "بنترست"]:
+    if cmd in ["صورة", "صوره", "صور", "بينتريست", "بنترست"]:
         if not args:
-            client.send_message(chat_jid, f"*⚠️ اكتب اسم الصورة بعد الأمر، مثال:*\n`{prefix}{cmd} خلفيات انمي`")
+            client.send_message(chat_jid, f"*⚠️ اكتب اسم الصورة بعد الأمر، مثال:*\n`{prefix}{cmd} ناروتو`")
             return
         
         query = " ".join(args)
@@ -103,13 +99,15 @@ def execute(client, message, args):
         source_name = "بينتريست" if is_pin else "الويب"
         client.send_message(chat_jid, f"*🖼️ جاري جلب 3 صور لـ ({query}) من {source_name}...*")
         
-        urls = search_images_ddg(query, is_pinterest=is_pin)
+        urls = search_images_bing(query, is_pinterest=is_pin)
         if not urls:
             client.send_message(chat_jid, "*❌ لم أجد صوراً بهذا الاسم، جرب كلمة أخرى.*")
             return
 
         sent = 0
         for i, img_url in enumerate(urls):
+            if sent >= 3:
+                break
             temp_img = f"img_{int(time.time())}_{i}.jpg"
             try:
                 r = requests.get(img_url, headers=HEADERS, timeout=15)
@@ -123,9 +121,34 @@ def execute(client, message, args):
             finally:
                 if os.path.exists(temp_img):
                     os.remove(temp_img)
+        
+        if sent == 0:
+            client.send_message(chat_jid, "*❌ تعذر تحميل الصور من المصدر، جرب اسماً آخر.*")
         return
 
-    # 2. أمر تويتر
+    # 2. أمر تطبيق
+    if cmd == "تطبيق":
+        if not args:
+            client.send_message(chat_jid, f"*⚠️ اكتب اسم التطبيق بعد الأمر، مثال:*\n`{prefix}تطبيق واتساب`")
+            return
+        
+        app_name = " ".join(args)
+        client.send_message(chat_jid, f"*🔍 جاري البحث عن تطبيق ({app_name})...*")
+        app_info = search_apk_aptoide(app_name)
+        if app_info and app_info["link"]:
+            msg = (
+                f"*📱 تم العثور على التطبيق بنجاح:*\n\n"
+                f"📌 *الاسم:* {app_info['title']}\n"
+                f"📦 *الحجم:* `{app_info['size']}`\n"
+                f"🔄 *الإصدار:* `{app_info['version']}`\n\n"
+                f"🔗 *رابط التحميل المباشر (APK):*\n{app_info['link']}"
+            )
+            client.send_message(chat_jid, msg)
+        else:
+            client.send_message(chat_jid, "*❌ لم أجد تطبيقاً بهذا الاسم، تأكد من كتابة الاسم بشكل صحيح.*")
+        return
+
+    # 3. أمر تويتر
     if cmd == "تويتر":
         if not args or not args[0].startswith("http"):
             client.send_message(chat_jid, f"*⚠️ ضع رابط تغريدة الفيديو بعد الأمر، مثال:*\n`{prefix}تويتر https://x.com...`")
@@ -143,7 +166,7 @@ def execute(client, message, args):
             client.send_message(chat_jid, "*❌ فشل تحميل الفيديو، تأكد من أن الحساب عام والرابط صحيح.*")
         return
 
-    # 3. أمر ميديا فاير
+    # 4. أمر ميديا فاير
     if cmd in ["ميديا_فاير", "ميديافاير"]:
         if not args or "mediafire" not in args[0].lower():
             client.send_message(chat_jid, f"*⚠️ ضع رابط ميديا فاير بعد الأمر، مثال:*\n`{prefix}ميديا_فاير https://mediafire.com...`")
@@ -177,27 +200,6 @@ def execute(client, message, args):
             client.send_message(chat_jid, f"*❌ حدث خطأ أثناء الإرسال، يمكنك التحميل مباشرة:*\n{direct_url}")
             if os.path.exists(filename):
                 os.remove(filename)
-        return
-
-    # 4. أمر تطبيق
-    if cmd == "تطبيق":
-        if not args:
-            client.send_message(chat_jid, f"*⚠️ اكتب اسم التطبيق بعد الأمر، مثال:*\n`{prefix}تطبيق واتساب`")
-            return
-        
-        app_name = " ".join(args)
-        client.send_message(chat_jid, f"*🔍 جاري البحث عن تطبيق ({app_name})...*")
-        app_info = search_apk_apkpure(app_name)
-        if app_info:
-            msg = (
-                f"*📱 تم العثور على التطبيق:*\n\n"
-                f"📌 *الاسم:* {app_info['title']}\n"
-                f"🔗 *رابط التحميل المباشر (APK):*\n{app_info['link']}\n\n"
-                f"⚡ *اضغط على الرابط لتثبيت التطبيق مباشرة.*"
-            )
-            client.send_message(chat_jid, msg)
-        else:
-            client.send_message(chat_jid, "*❌ لم أجد تطبيقاً بهذا الاسم، جرب كتابته بالإنجليزية.*")
         return
 
 def check_answer(client, message, msg_text):
