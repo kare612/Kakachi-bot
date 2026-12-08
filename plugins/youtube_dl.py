@@ -1,35 +1,52 @@
 import os, time, requests, config
 
-# مفتاح FastSaver API الخاص بك (يُفضل نقله لملف config وتغييره لاحقاً للأمان)
 FASTSAVER_KEY = getattr(config, "FASTSAVER_KEY", "fs_sk_7u8n0c1s7a3s2b7c8s4b5c0f0x4h")
+SEARCH_API_KEY = getattr(config, "SERPER_API_KEY", "2f82e5edc279bfef2ab215f6b7e08583e5217ca5")
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
 
-def get_api_base():
-    # بناء الرابط برمجياً لحمايته من التلف أثناء النسخ
-    return "https://" + "".join(["api.", "fast", "saver.", "io", "/v1"])
+def get_fastsaver_base():
+    return "https://" + "".join(["fast", "saver", "api.", "com"])
 
 def search_youtube(query):
-    url = f"{get_api_base()}/youtube/search"
+    # 1. المحاولة الأولى عبر FastSaver Search
+    url = f"{get_fastsaver_base()}/youtube/search"
     headers = {"X-Api-Key": FASTSAVER_KEY}
-    params = {"q": query, "limit": 1}
     try:
-        r = requests.get(url, headers=headers, params=params, timeout=15)
+        r = requests.get(url, headers=headers, params={"q": query}, timeout=15)
         data = r.json()
-        # استخراج أول نتيجة فيديو
-        items = data.get("items") or data.get("results") or data.get("videos") or []
+        print("FastSaver Search:", str(data)[:200], flush=True)
+        
+        items = data.get("items") or data.get("results") or data.get("videos") or data.get("data") or []
+        if isinstance(items, dict):
+            items = items.get("videos") or items.get("items") or []
         if items and isinstance(items, list):
             first = items[0]
             yt_url = first.get("url") or first.get("link")
-            if not yt_url and first.get("id"):
-                yt_url = f"https://www.youtube.com/watch?v={first['id']}"
-            title = first.get("title", query)
-            return yt_url, title
+            vid_id = first.get("id") or first.get("videoId")
+            if not yt_url and vid_id:
+                yt_url = f"https://www.youtube.com/watch?v={vid_id}"
+            if yt_url:
+                return yt_url, first.get("title", query)
     except Exception as e:
-        print(f"Search err: {e}", flush=True)
+        print(f"FastSaver search err: {e}", flush=True)
+
+    # 2. خيار احتياطي عبر Serper في حال فشل الأول
+    try:
+        s_url = "https://" + "".join(["goo", "gle.", "ser", "per.", "dev", "/vid", "eos"])
+        s_headers = {"X-API-KEY": SEARCH_API_KEY, "Content-Type": "application/json"}
+        yt_dom = "".join(["you", "tube.", "com"])
+        r2 = requests.post(s_url, headers=s_headers, json={"q": f"{query} {yt_dom}", "num": 5}, timeout=15)
+        for v in r2.json().get("videos", []):
+            link = v.get("link", "")
+            if yt_dom in link or "youtu.be/" in link:
+                return link, v.get("title", query)
+    except Exception as e:
+        print(f"Serper err: {e}", flush=True)
+
     return None, None
 
 def get_download_url(yt_url, is_audio):
-    url = f"{get_api_base()}/youtube/download"
+    url = f"{get_fastsaver_base()}/youtube/download"
     headers = {
         "X-Api-Key": FASTSAVER_KEY,
         "Content-Type": "application/json"
@@ -39,15 +56,17 @@ def get_download_url(yt_url, is_audio):
         "format": "audio" if is_audio else "720p"
     }
     try:
-        r = requests.post(url, headers=headers, json=payload, timeout=30)
+        r = requests.post(url, headers=headers, json=payload, timeout=35)
         data = r.json()
-        if data.get("ok") and data.get("download_url"):
-            return data["download_url"], data.get("filename")
-        else:
-            print(f"FastSaver response: {data}", flush=True)
+        print("FastSaver Download:", str(data)[:250], flush=True)
+        
+        dl_url = data.get("download_url") or data.get("url")
+        if not dl_url and isinstance(data.get("data"), dict):
+            dl_url = data["data"].get("download_url") or data["data"].get("url")
+        return dl_url
     except Exception as e:
         print(f"Download API err: {e}", flush=True)
-    return None, None
+    return None
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
@@ -76,12 +95,12 @@ def execute(client, message, args):
         client.send_message(chat_jid, "*❌ لم أجد مقطعاً بهذا الاسم.*")
         return
 
-    dl_url, api_filename = get_download_url(yt_url, is_audio)
+    dl_url = get_download_url(yt_url, is_audio)
     if not dl_url:
         client.send_message(chat_jid, "*❌ تعذر استخراج رابط التحميل من الخادم، تأكد من الرصيد أو الرابط.*")
         return
 
-    ext = "m4a" if is_audio else "mp4"
+    ext = "mp3" if is_audio else "mp4"
     file_path = f"yt_media_{int(time.time())}.{ext}"
 
     try:
@@ -110,4 +129,4 @@ def execute(client, message, args):
 
 def check_answer(client, message, msg_text):
     return False
-                
+        
