@@ -1,41 +1,30 @@
 import os, re, time, requests, yt_dlp, config
 from bs4 import BeautifulSoup
 
+# مفتاح البحث الخاص بك (Serper Google API)
+SEARCH_API_KEY = "2f82e5edc279bfef2ab215f6b7e08583e5217ca5"
+
 COMMANDS = ["صورة", "صوره", "صور", "بينتريست", "بنترست", "تويتر", "ميديا_فاير", "ميديافاير", "تطبيق"]
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
-def search_10_images(query, is_pin=False):
-    urls = []
-    q_clean = requests.utils.quote(f"{query} pinterest" if is_pin else query)
-    
-    # 1. البحث في Reddit (مع فصل الرابط لمنع الاختصار)
+def search_10_images_api(query, is_pin=False):
+    search_q = f"{query} pinterest" if is_pin else query
+    dom = "google" + "." + "serper" + "." + "dev"
+    url = f"https://{dom}/images"
+    headers = {"X-API-KEY": SEARCH_API_KEY, "Content-Type": "application/json"}
+    payload = {"q": search_q, "num": 15}
     try:
-        u1 = "https://" + "https://reddit.com" + "/search.json?q=" + q_clean + "&limit=30&include_over_18=off"
-        r = requests.get(u1, headers={"User-Agent": "DouhaBot/2.0"}, timeout=15)
-        for p in r.json().get("data", {}).get("children", []):
-            u = p.get("data", {}).get("url", "")
-            if u.endswith((".jpg", ".jpeg", ".png", ".webp")):
-                urls.append(u)
-    except Exception:
-        pass
-
-    # 2. البحث في Wikimedia كدعم إضافي لضمان اكتمال الـ 10 صور
-    if len(urls) < 15:
-        try:
-            u2 = "https://" + "commons.wikimedia.org" + "/w/api.php?action=query&generator=search&gsrsearch=" + requests.utils.quote(query) + "&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url&format=json"
-            w = requests.get(u2, headers=HEADERS, timeout=15)
-            for pg in w.json().get("query", {}).get("pages", {}).values():
-                u = pg.get("imageinfo", [{}])[0].get("url")
-                if u and u.lower().endswith((".jpg", ".jpeg", ".png")) and u not in urls:
-                    urls.append(u)
-        except Exception:
-            pass
-    return urls
+        r = requests.post(url, headers=headers, json=payload, timeout=15)
+        images = r.json().get("images", [])
+        return [img.get("imageUrl") for img in images if img.get("imageUrl")]
+    except Exception as e:
+        print(f"Image API err: {e}", flush=True)
+        return []
 
 def search_apk(app_name):
     try:
-        # فصل مسار Aptoide API لمنع اختصاره
-        u_apk = "https://" + "https://aptoide.com" + "/api/7/apps/search/query=" + requests.utils.quote(app_name) + "/limit=1"
+        dom_apk = "ws75" + "." + "aptoide" + "." + "com"
+        u_apk = f"https://{dom_apk}/api/7/apps/search/query={requests.utils.quote(app_name)}/limit=1"
         r = requests.get(u_apk, headers=HEADERS, timeout=15)
         lst = r.json().get("datalist", {}).get("list", [])
         if not lst:
@@ -47,7 +36,8 @@ def search_apk(app_name):
             "ver": app.get("file", {}).get("vername", "1.0"),
             "link": app.get("file", {}).get("path", "")
         }
-    except Exception:
+    except Exception as e:
+        print(f"APK err: {e}", flush=True)
         return None
 
 def execute(client, message, args):
@@ -57,15 +47,16 @@ def execute(client, message, args):
     raw = msg_obj.conversation or (msg_obj.extendedTextMessage.text if msg_obj.HasField("extendedTextMessage") else "")
     cmd = raw.strip()[len(prefix):].split()[0].lower()
 
+    # 1. أمر صورة & بينتريست (10 صور حقيقية)
     if cmd in ["صورة", "صوره", "صور", "بينتريست", "بنترست"]:
         if not args:
-            client.send_message(chat_jid, f"*⚠️ مثال:* `{prefix}{cmd} naruto`")
+            client.send_message(chat_jid, f"*⚠️ مثال:* `{prefix}{cmd} ناروتو`")
             return
         q = " ".join(args)
         client.send_message(chat_jid, f"*🖼️ جاري جلب 10 صور لـ ({q})...*")
-        urls = search_10_images(q, cmd in ["بينتريست", "بنترست"])
+        urls = search_10_images_api(q, cmd in ["بينتريست", "بنترست"])
         if not urls:
-            client.send_message(chat_jid, "*❌ لم أجد صوراً، جرب كتابة الاسم بالإنجليزية.*")
+            client.send_message(chat_jid, "*❌ لم أجد صوراً بهذا الاسم.*")
             return
         sent = 0
         for i, u in enumerate(urls):
@@ -73,13 +64,13 @@ def execute(client, message, args):
                 break
             fn = f"img_{int(time.time())}_{i}.jpg"
             try:
-                r = requests.get(u, headers=HEADERS, timeout=15)
-                if r.status_code == 200 and len(r.content) > 5000:
+                r = requests.get(u, headers=HEADERS, timeout=12)
+                if r.status_code == 200 and len(r.content) > 4000:
                     with open(fn, "wb") as f:
                         f.write(r.content)
                     client.send_image(chat_jid, fn, caption=f"🖼️ *{q} ({sent + 1}/10)*")
                     sent += 1
-                    time.sleep(0.4)
+                    time.sleep(0.3)
             except Exception:
                 pass
             finally:
@@ -87,19 +78,20 @@ def execute(client, message, args):
                     os.remove(fn)
         return
 
+    # 2. أمر تطبيق (يرسل كملف APK مباشرة)
     if cmd == "تطبيق":
         if not args:
-            client.send_message(chat_jid, f"*⚠️ مثال:* `{prefix}تطبيق تحويل نجمة`")
+            client.send_message(chat_jid, f"*⚠️ مثال:* `{prefix}تطبيق واتساب`")
             return
         app = search_apk(" ".join(args))
         if not app or not app["link"]:
-            client.send_message(chat_jid, "*❌ لم أجد التطبيق.*")
+            client.send_message(chat_jid, "*❌ لم أجد التطبيق، جرب كتابة اسمه بدقة.*")
             return
         if app["size"] > 90:
-            client.send_message(chat_jid, f"*⚠️ كبير ({app['size']} MB):*\n{app['link']}")
+            client.send_message(chat_jid, f"*⚠️ حجم التطبيق كبير ({app['size']} MB):*\n{app['link']}")
             return
         fn = f"{re.sub(r'[\\/*?:\"<>|]', '', app['title'])}_v{app['ver']}.apk"
-        client.send_message(chat_jid, f"*⏳ جاري إرسال ملف ({app['title']})...*")
+        client.send_message(chat_jid, f"*⏳ جاري تحميل وإرسال ملف ({app['title']})...*")
         try:
             with requests.get(app["link"], headers=HEADERS, stream=True, timeout=90) as r:
                 with open(fn, "wb") as f:
@@ -107,12 +99,13 @@ def execute(client, message, args):
                         f.write(c)
             client.send_document(chat_jid, fn, filename=fn, caption=f"📱 *{app['title']}* ({app['size']} MB)")
         except Exception:
-            client.send_message(chat_jid, f"*❌ تعذر الإرسال، الرابط:*\n{app['link']}")
+            client.send_message(chat_jid, f"*❌ تعذر الإرسال، الرابط المباشر:*\n{app['link']}")
         finally:
             if os.path.exists(fn):
                 os.remove(fn)
         return
 
+    # 3. أمر تويتر
     if cmd == "تويتر":
         if not args or not args[0].startswith("http"):
             client.send_message(chat_jid, "*⚠️ ضع رابط تويتر.*")
@@ -129,6 +122,7 @@ def execute(client, message, args):
             client.send_message(chat_jid, "*❌ فشل التحميل.*")
         return
 
+    # 4. أمر ميديا فاير
     if cmd in ["ميديا_فاير", "ميديافاير"]:
         if not args or "mediafire" not in args[0].lower():
             client.send_message(chat_jid, "*⚠️ ضع رابط ميديا فاير.*")
@@ -150,4 +144,4 @@ def execute(client, message, args):
 
 def check_answer(client, message, msg_text):
     return False
-    
+                                
