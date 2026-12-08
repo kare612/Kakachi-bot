@@ -1,7 +1,6 @@
 import os, re, time, requests, config
 
 SEARCH_API_KEY = "2f82e5edc279bfef2ab215f6b7e08583e5217ca5"
-APIFY_TOKEN = "apify_api_hRjoxTnwR3hvRi4LnHrKq5iuau7n7D1GzNPR"
 
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
@@ -23,25 +22,36 @@ def search_youtube_serper(query):
         print(f"YT Search err: {e}", flush=True)
     return None, None
 
-def get_direct_media_apify(yt_url, is_audio=False):
-    # تشغيل أداة تحميل يوتيوب المباشر عبر Apify
-    d_apify = "api" + "." + "apify" + "." + "com"
-    p_apify = "/v2/acts/curious_coder~youtube-downloader/run-sync-get-dataset-items"
-    url = f"https://{d_apify}{p_apify}?token={APIFY_TOKEN}"
-    
-    payload = {
-        "urls": [yt_url],
-        "quality": "lowest" if is_audio else "720p",
-        "format": "mp3" if is_audio else "mp4"
-    }
-    try:
-        r = requests.post(url, json=payload, timeout=90)
-        data = r.json()
-        if data and isinstance(data, list):
-            item = data[0]
-            return item.get("downloadUrl") or item.get("url")
-    except Exception as e:
-        print(f"Apify YT DL err: {e}", flush=True)
+def get_piped_stream(yt_url, is_audio=False):
+    vid_match = re.search(r"(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})", yt_url)
+    if not vid_match:
+        return None
+    vid_id = vid_match.group(1)
+
+    # قائمة خوادم Piped المجانية والمفتوحة
+    instances = [
+        "pipedapi" + "." + "kavin" + "." + "rocks",
+        "pipedapi" + "." + "adminforge" + "." + "de",
+        "api" + "." + "piped" + "." + "yt"
+    ]
+
+    for inst in instances:
+        try:
+            r = requests.get(f"https://{inst}/streams/{vid_id}", headers=HEADERS, timeout=15)
+            if r.status_code != 200:
+                continue
+            data = r.json()
+            if is_audio:
+                streams = data.get("audioStreams", [])
+                if streams:
+                    return streams[0].get("url")
+            else:
+                # اختيار فيديو مدمج بالصوت (videoOnly == False)
+                streams = [s for s in data.get("videoStreams", []) if not s.get("videoOnly")]
+                if streams:
+                    return streams[0].get("url")
+        except Exception:
+            continue
     return None
 
 def execute(client, message, args):
@@ -71,13 +81,13 @@ def execute(client, message, args):
         client.send_message(chat_jid, "*❌ لم أجد مقطعاً بهذا الاسم في يوتيوب.*")
         return
 
-    dl_url = get_direct_media_apify(yt_url, is_audio=is_audio)
+    dl_url = get_piped_stream(yt_url, is_audio=is_audio)
     if not dl_url:
         client.send_message(chat_jid, f"*❌ تعذر سحب الملف من الخادم، الرابط المباشر:*\n{yt_url}")
         return
 
-    ext = "mp3" if is_audio else "mp4"
-    temp_file = f"yt_dl_{int(time.time())}.{ext}"
+    ext = "m4a" if is_audio else "mp4"
+    temp_file = f"yt_{int(time.time())}.{ext}"
 
     try:
         with requests.get(dl_url, headers=HEADERS, stream=True, timeout=60) as r:
@@ -93,7 +103,7 @@ def execute(client, message, args):
             else:
                 client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
         else:
-            client.send_message(chat_jid, "*❌ الملف المحمل فارغ، جرب مقطعاً آخر.*")
+            client.send_message(chat_jid, "*❌ الملف المحمل فارغ.*")
     except Exception as e:
         print(f"Send err: {e}", flush=True)
         client.send_message(chat_jid, "*❌ حدث خطأ أثناء الإرسال.*")
@@ -103,4 +113,4 @@ def execute(client, message, args):
 
 def check_answer(client, message, msg_text):
     return False
-        
+            
