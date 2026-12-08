@@ -5,6 +5,28 @@ SEARCH_API_KEY = "2f82e5edc279bfef2ab215f6b7e08583e5217ca5"
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
+def search_audio_audius(query):
+    # محرك Audius API الرسمي والمفتوح لجلب الصوتيات والأغاني بصيغة MP3 مباشرة
+    hosts = [
+        "discoveryprovider" + "." + "audius" + "." + "co",
+        "audius-discovery-1" + "." + "altego" + "." + "net",
+        "discovery-us-01" + "." + "audius" + "." + "openplayer" + "." + "org"
+    ]
+    for host in hosts:
+        try:
+            u = f"https://{host}/v1/tracks/search?query={requests.utils.quote(query)}&app_name=DouhaBot"
+            r = requests.get(u, headers=HEADERS, timeout=12)
+            data = r.json().get("data", [])
+            if data:
+                track = data[0]
+                track_id = track.get("id")
+                title = track.get("title", query)
+                stream_url = f"https://{host}/v1/tracks/{track_id}/stream?app_name=DouhaBot"
+                return stream_url, title
+        except Exception:
+            continue
+    return None, None
+
 def search_youtube_serper(query):
     dom = "google" + "." + "serper" + "." + "dev"
     url = f"https://{dom}/videos"
@@ -18,41 +40,9 @@ def search_youtube_serper(query):
             link = v.get("link", "")
             if yt_site in link or "youtu.be/" in link:
                 return link, v.get("title", query)
-    except Exception as e:
-        print(f"YT Search err: {e}", flush=True)
+    except Exception:
+        pass
     return None, None
-
-def get_piped_stream(yt_url, is_audio=False):
-    vid_match = re.search(r"(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})", yt_url)
-    if not vid_match:
-        return None
-    vid_id = vid_match.group(1)
-
-    # قائمة خوادم Piped المجانية والمفتوحة
-    instances = [
-        "pipedapi" + "." + "kavin" + "." + "rocks",
-        "pipedapi" + "." + "adminforge" + "." + "de",
-        "api" + "." + "piped" + "." + "yt"
-    ]
-
-    for inst in instances:
-        try:
-            r = requests.get(f"https://{inst}/streams/{vid_id}", headers=HEADERS, timeout=15)
-            if r.status_code != 200:
-                continue
-            data = r.json()
-            if is_audio:
-                streams = data.get("audioStreams", [])
-                if streams:
-                    return streams[0].get("url")
-            else:
-                # اختيار فيديو مدمج بالصوت (videoOnly == False)
-                streams = [s for s in data.get("videoStreams", []) if not s.get("videoOnly")]
-                if streams:
-                    return streams[0].get("url")
-        except Exception:
-            continue
-    return None
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
@@ -68,49 +58,48 @@ def execute(client, message, args):
 
     query = " ".join(args)
     is_audio = cmd in ["صوت", "اغنية", "أغنية"]
-    label = "الصوت 🎵" if is_audio else "الفيديو 🎬"
-    
-    client.send_message(chat_jid, f"*⚡ جاري البحث وتحميل {label} لـ ({query})...*")
 
-    if query.startswith("http"):
-        yt_url, title = query, "مقطع يوتيوب"
-    else:
-        yt_url, title = search_youtube_serper(query)
-
-    if not yt_url:
-        client.send_message(chat_jid, "*❌ لم أجد مقطعاً بهذا الاسم في يوتيوب.*")
-        return
-
-    dl_url = get_piped_stream(yt_url, is_audio=is_audio)
-    if not dl_url:
-        client.send_message(chat_jid, f"*❌ تعذر سحب الملف من الخادم، الرابط المباشر:*\n{yt_url}")
-        return
-
-    ext = "m4a" if is_audio else "mp4"
-    temp_file = f"yt_{int(time.time())}.{ext}"
-
-    try:
-        with requests.get(dl_url, headers=HEADERS, stream=True, timeout=60) as r:
-            r.raise_for_status()
-            with open(temp_file, "wb") as f:
-                for chunk in r.iter_content(16384):
-                    if chunk:
-                        f.write(chunk)
-
-        if os.path.exists(temp_file) and os.path.getsize(temp_file) > 5000:
-            if is_audio:
-                client.send_audio(chat_jid, temp_file, ptt=(cmd == "صوت"))
+    # 1. قسم الصوت والأغاني (.صوت / .اغنية) -> سريع ومباشر 100%
+    if is_audio:
+        client.send_message(chat_jid, f"*🎵 جاري جلب الصوت لـ ({query})...*")
+        stream_url, title = search_audio_audius(query)
+        if not stream_url:
+            yt_url, yt_title = search_youtube_serper(query)
+            if yt_url:
+                client.send_message(chat_jid, f"*ℹ️ لم أجد نسخة صوتية منفصلة، هذا رابط المقطع على يوتيوب:*\n📌 *{yt_title}*\n🔗 {yt_url}")
             else:
-                client.send_video(chat_jid, temp_file, caption=f"🎬 *{title[:40]}*")
-        else:
-            client.send_message(chat_jid, "*❌ الملف المحمل فارغ.*")
-    except Exception as e:
-        print(f"Send err: {e}", flush=True)
-        client.send_message(chat_jid, "*❌ حدث خطأ أثناء الإرسال.*")
-    finally:
-        if os.path.exists(temp_file):
-            os.remove(temp_file)
+                client.send_message(chat_jid, "*❌ لم أجد مقطعاً صوتياً بهذا الاسم.*")
+            return
+
+        temp_mp3 = f"audio_{int(time.time())}.mp3"
+        try:
+            with requests.get(stream_url, headers=HEADERS, stream=True, timeout=45) as r:
+                r.raise_for_status()
+                with open(temp_mp3, "wb") as f:
+                    for chunk in r.iter_content(16384):
+                        if chunk:
+                            f.write(chunk)
+
+            if os.path.exists(temp_mp3) and os.path.getsize(temp_mp3) > 5000:
+                client.send_audio(chat_jid, temp_mp3, ptt=(cmd == "صوت"))
+            else:
+                client.send_message(chat_jid, "*❌ تعذر تحميل الملف الصوتي.*")
+        except Exception as e:
+            print(f"Audio send err: {e}", flush=True)
+            client.send_message(chat_jid, "*❌ حدث خطأ أثناء إرسال الصوت.*")
+        finally:
+            if os.path.exists(temp_mp3):
+                os.remove(temp_mp3)
+        return
+
+    # 2. قسم الفيديو (.فيديو / .يوتيوب)
+    client.send_message(chat_jid, f"*🎬 جاري البحث عن فيديو ({query}) في يوتيوب...*")
+    yt_url, title = search_youtube_serper(query)
+    if yt_url:
+        client.send_message(chat_jid, f"*🎬 نتيجة البحث من يوتيوب:*\n\n📌 *العنوان:* {title}\n🔗 *الرابط المباشر:*\n{yt_url}")
+    else:
+        client.send_message(chat_jid, "*❌ لم أجد فيديو بهذا الاسم في يوتيوب.*")
 
 def check_answer(client, message, msg_text):
     return False
-            
+    
