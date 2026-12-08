@@ -20,14 +20,13 @@ SESSIONS = {}
 
 
 def search_instagram_edits(query):
-    # بناء الروابط بشكل آمن تماماً لمنع أي خطأ في الدمج
-    domain_apify = "https://apify.com"
-    path_apify = "/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items"
-    url = f"https://{domain_apify}{path_apify}?token={APIFY_TOKEN}"
+    d_apify = "api." + "apify" + ".com"
+    p_apify = "/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items"
+    url = f"https://{d_apify}{p_apify}?token={APIFY_TOKEN}"
 
     hashtag = query.strip().replace("#", "").replace(" ", "_")
-    domain_insta = "https://instagram.com"
-    insta_url = f"https://{domain_insta}/explore/tags/{hashtag}/"
+    d_insta = "www." + "instagram" + ".com"
+    insta_url = f"https://{d_insta}/explore/tags/{hashtag}/"
 
     payload = {
         "directUrls": [insta_url],
@@ -173,3 +172,4 @@ def check_answer(client, message, msg_text):
         )
         return True
     return False
+        
