@@ -1,174 +1,101 @@
-import json
 import os
-import re
 import time
-from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
-    DeviceListMetadata,
-    FutureProofMessage,
-    InteractiveMessage,
-    Message,
-    MessageContextInfo,
-)
 import requests
 import config
 
-APIFY_TOKEN = "apify_api_hRjoxTnwR3hvRi4LnHrKq5iuau7n7D1GzNPR"
-
-COMMANDS = ["ايديت", "edit", "ايديت-اختيار"]
-SESSIONS = {}
+COMMANDS = ["ايديت", "edit"]
 
 
-def search_instagram_edits(query):
-    d_apify = "api." + "apify" + ".com"
-    p_apify = "/v2/acts/apify~instagram-hashtag-scraper/run-sync-get-dataset-items"
-    url = f"https://{d_apify}{p_apify}?token={APIFY_TOKEN}"
-
-    # تنظيف الكلمة للبحث كهاشتاغ
-    clean_tag = query.strip().replace("#", "").replace(" ", "")
+def search_fast_edits(query):
+    domain = "www." + "tikwm" + ".com"
+    url = f"https://{domain}/api/feed/search"
 
     payload = {
-        "hashtags": [clean_tag],
-        "resultsType": "reels",
-        "resultsLimit": 15,
+        "keywords": f"{query} edit",
+        "count": 10,
+        "cursor": 0,
+        "HD": 1,
+    }
+
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+        )
     }
 
     try:
-        response = requests.post(url, json=payload, timeout=120)
-        response.raise_for_status()
+        response = requests.post(url, data=payload, headers=headers, timeout=15)
         data = response.json()
+        videos = data.get("data", {}).get("videos", [])
+
         results = []
-        for item in data:
-            video_url = item.get("videoUrl")
-            if video_url:
-                caption = item.get("caption", "")
+        for v in videos:
+            play_url = v.get("play")
+            if play_url:
+                if not play_url.startswith("http"):
+                    play_url = f"https://{domain}{play_url}"
+                title = v.get("title", "").strip()
                 results.append({
-                    "title": caption[:24] if caption else f"إيديت {query}",
-                    "url": video_url,
+                    "title": title[:30] if title else f"إيديت {query}",
+                    "url": play_url,
                 })
-        return results[:10]
+        return results
     except Exception as e:
-        print(f"⚠️ خطأ في جلب فيديوهات إنستغرام: {e}", flush=True)
+        print(f"⚠️ خطأ في البحث: {e}", flush=True)
         return []
 
 
-def send_edit_list(client, chat_jid, query, results, prefix, bot_name):
-    sid = str(int(time.time()))
-    SESSIONS[sid] = results
+def send_direct_videos(client, chat_jid, query, results):
+    sent_count = 0
+    for i, video_data in enumerate(results):
+        if sent_count >= 3:
+            break
+        try:
+            res = requests.get(video_data["url"], timeout=20)
+            if res.status_code == 200 and len(res.content) > 10000:
+                temp_file = f"fast_edit_{int(time.time())}_{sent_count}.mp4"
+                with open(temp_file, "wb") as f:
+                    f.write(res.content)
 
-    rows = [
-        {
-            "title": r.get("title", "")[:24],
-            "description": "اضغط للتحميل 🎬",
-            "id": f"{prefix}ايديت-اختيار {sid} {i}",
-        }
-        for i, r in enumerate(results)
-    ]
+                client.send_video(
+                    chat_jid,
+                    temp_file,
+                    caption=f"🎬 *إيديت {query} ({sent_count + 1}/3)*",
+                )
+                sent_count += 1
 
-    btn = InteractiveMessage.NativeFlowMessage.NativeFlowButton(
-        name="single_select",
-        buttonParamsJSON=json.dumps({
-            "title": "اختر الفيديو 🎬",
-            "sections": [{"title": "نتائج الإيديت", "rows": rows}],
-        }),
-    )
-
-    msg = Message(
-        viewOnceMessage=FutureProofMessage(
-            message=Message(
-                messageContextInfo=MessageContextInfo(
-                    deviceListMetadata=DeviceListMetadata(),
-                    deviceListMetadataVersion=2,
-                ),
-                interactiveMessage=InteractiveMessage(
-                    body=InteractiveMessage.Body(
-                        text=f"*🎬 نتائج الإيديت لـ ({query}):*"
-                    ),
-                    footer=InteractiveMessage.Footer(text=f"⚡ {bot_name}"),
-                    nativeFlowMessage=InteractiveMessage.NativeFlowMessage(
-                        buttons=[btn]
-                    ),
-                ),
-            )
-        )
-    )
-
-    client.send_message(chat_jid, msg)
-
-
-def download_and_send(client, chat_jid, sid, idx):
-    items = SESSIONS.get(sid)
-    if not items or idx < 0 or idx >= len(items):
-        client.send_message(
-            chat_jid, "*⚠️ انتهت صلاحية القائمة، ابحث مرة أخرى.*"
-        )
-        return
-
-    video_data = items[idx]
-    client.send_message(chat_jid, "*⏳ جاري تحميل الفيديو من إنستغرام...*")
-
-    try:
-        res = requests.get(video_data["url"], timeout=45)
-        res.raise_for_status()
-        temp_file = f"temp_edit_{sid}_{idx}.mp4"
-        with open(temp_file, "wb") as f:
-            f.write(res.content)
-
-        client.send_video(
-            chat_jid, temp_file, caption=f"🎬 *{video_data['title']}*"
-        )
-        if os.path.exists(temp_file):
-            os.remove(temp_file)
-    except Exception as e:
-        print(f"⚠️ خطأ في تحميل الفيديو: {e}", flush=True)
-        client.send_message(chat_jid, "*❌ فشل تحميل الفيديو، جرب فيديو آخر.*")
+                if os.path.exists(temp_file):
+                    os.remove(temp_file)
+                time.sleep(0.5)
+        except Exception as e:
+            print(f"⚠️ خطأ في إرسال الفيديو {i + 1}: {e}", flush=True)
 
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     prefix = getattr(config, "PREFIX", ".")
-    bot_name = getattr(config, "BOT_NAME", "DOUHA BOT")
-
-    if len(args) >= 2 and args[0].isdigit() and args[1].isdigit():
-        download_and_send(client, chat_jid, args[0], int(args[1]))
-        return
 
     if not args:
         client.send_message(
             chat_jid,
-            f"*⚠️ اكتب اسم الإيديت بعد الأمر، مثال:*\n`{prefix}ايديت gabimaru`",
+            f"*⚠️ اكتب اسم الإيديت بعد الأمر، مثال:*\n`{prefix}ايديت غبيمارو`",
         )
         return
 
     query = " ".join(args)
     client.send_message(
-        chat_jid, f"*🔍 جاري البحث عن إيديت ({query}) في إنستغرام...*"
+        chat_jid, f"*⚡ جاري جلب 3 فيديوهات إيديت لـ ({query})...*"
     )
 
-    results = search_instagram_edits(query)
+    results = search_fast_edits(query)
     if not results:
         client.send_message(
-            chat_jid,
-            "*❌ لم أجد فيديوهات ريلز بهذا الهاشتاغ، جرب كتابته بالإنجليزية (مثال: gabimaruedit).*",
+            chat_jid, "*❌ لم أجد فيديوهات بهذا الاسم، جرب كلمة أخرى.*"
         )
         return
 
-    send_edit_list(client, chat_jid, query, results, prefix, bot_name)
+    send_direct_videos(client, chat_jid, query, results)
 
 
 def check_answer(client, message, msg_text):
-    msg_obj = (
-        message.Message.deviceSentMessage.message
-        if message.Message.HasField("deviceSentMessage")
-        else message.Message
-    )
-    raw_str = str(msg_obj)
-
-    match = re.search(r"ايديت-اختيار\s+(\d+)\s+(\d+)", raw_str)
-    if match:
-        chat_jid = message.Info.MessageSource.Chat
-        download_and_send(
-            client, chat_jid, match.group(1), int(match.group(2))
-        )
-        return True
     return False
-                                    
