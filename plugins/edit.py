@@ -12,7 +12,6 @@ from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
 import requests
 import config
 
-# مفتاح Apify الخاص بك
 APIFY_TOKEN = "apify_api_hRjoxTnwR3hvRi4LnHrKq5iuau7n7D1GzNPR"
 
 COMMANDS = ["ايديت", "edit", "ايديت-اختيار"]
@@ -21,21 +20,20 @@ SESSIONS = {}
 
 def search_instagram_edits(query):
     d_apify = "api." + "apify" + ".com"
-    p_apify = "/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items"
+    p_apify = "/v2/acts/apify~instagram-hashtag-scraper/run-sync-get-dataset-items"
     url = f"https://{d_apify}{p_apify}?token={APIFY_TOKEN}"
 
-    hashtag = query.strip().replace("#", "").replace(" ", "_")
-    d_insta = "www." + "instagram" + ".com"
-    insta_url = f"https://{d_insta}/explore/tags/{hashtag}/"
+    # تنظيف الكلمة للبحث كهاشتاغ
+    clean_tag = query.strip().replace("#", "").replace(" ", "")
 
     payload = {
-        "directUrls": [insta_url],
-        "resultsType": "posts",
-        "resultsLimit": 10,
+        "hashtags": [clean_tag],
+        "resultsType": "reels",
+        "resultsLimit": 15,
     }
 
     try:
-        response = requests.post(url, json=payload, timeout=60)
+        response = requests.post(url, json=payload, timeout=120)
         response.raise_for_status()
         data = response.json()
         results = []
@@ -47,7 +45,7 @@ def search_instagram_edits(query):
                     "title": caption[:24] if caption else f"إيديت {query}",
                     "url": video_url,
                 })
-        return results
+        return results[:10]
     except Exception as e:
         print(f"⚠️ خطأ في جلب فيديوهات إنستغرام: {e}", flush=True)
         return []
@@ -109,7 +107,7 @@ def download_and_send(client, chat_jid, sid, idx):
     client.send_message(chat_jid, "*⏳ جاري تحميل الفيديو من إنستغرام...*")
 
     try:
-        res = requests.get(video_data["url"], timeout=30)
+        res = requests.get(video_data["url"], timeout=45)
         res.raise_for_status()
         temp_file = f"temp_edit_{sid}_{idx}.mp4"
         with open(temp_file, "wb") as f:
@@ -137,7 +135,7 @@ def execute(client, message, args):
     if not args:
         client.send_message(
             chat_jid,
-            f"*⚠️ اكتب اسم الإيديت بعد الأمر، مثال:*\n`{prefix}ايديت رونالدو`",
+            f"*⚠️ اكتب اسم الإيديت بعد الأمر، مثال:*\n`{prefix}ايديت gabimaru`",
         )
         return
 
@@ -149,7 +147,8 @@ def execute(client, message, args):
     results = search_instagram_edits(query)
     if not results:
         client.send_message(
-            chat_jid, "*❌ لم أجد فيديوهات إيديت بهذا الاسم، جرب كلمة أخرى.*"
+            chat_jid,
+            "*❌ لم أجد فيديوهات ريلز بهذا الهاشتاغ، جرب كتابته بالإنجليزية (مثال: gabimaruedit).*",
         )
         return
 
@@ -172,4 +171,4 @@ def check_answer(client, message, msg_text):
         )
         return True
     return False
-        
+                                    
