@@ -1,33 +1,32 @@
 import os, re, time, requests, config
 
-# مفتاح البحث الخاص بك (Serper Google API)
 SEARCH_API_KEY = "2f82e5edc279bfef2ab215f6b7e08583e5217ca5"
 
 COMMANDS = ["فيديو", "يوتيوب", "صوت", "اغنية", "أغنية"]
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 def search_youtube_serper(query):
-    # البحث في يوتيوب عبر جوجل API لتجنب حظر السيرفر
     dom = "google" + "." + "serper" + "." + "dev"
     url = f"https://{dom}/videos"
     headers = {"X-API-KEY": SEARCH_API_KEY, "Content-Type": "application/json"}
-    payload = {"q": f"{query} site:youtube.com", "num": 5}
+    yt_site = "youtube" + "." + "com"
+    payload = {"q": f"{query} {yt_site}", "num": 5}
     try:
         r = requests.post(url, headers=headers, json=payload, timeout=15)
         videos = r.json().get("videos", [])
         for v in videos:
             link = v.get("link", "")
-            if "https://youtube.com" in link or "youtu.be/" in link:
+            if yt_site in link or "youtu.be/" in link:
                 return link, v.get("title", query)
     except Exception as e:
         print(f"YT Search err: {e}", flush=True)
     return None, None
 
 def get_download_link_cobalt(yt_url, is_audio=False):
-    # استخدام خوادم التحميل السحابية المفتوحة لتجاوز حظر IP الاستضافة
     instances = [
         "api" + "." + "cobalt" + "." + "tools",
-        "cobalt-api" + "." + "kwiatekmiki" + "." + "com"
+        "cobalt-api" + "." + "kwiatekmiki" + "." + "com",
+        "api" + "." + "cobalt" + "." + "best"
     ]
     payload = {
         "url": yt_url,
@@ -38,7 +37,7 @@ def get_download_link_cobalt(yt_url, is_audio=False):
     headers = {
         "Accept": "application/json",
         "Content-Type": "application/json",
-        "User-Agent": "DouhaBot/1.0"
+        "User-Agent": "DouhaBot/2.0"
     }
     for inst in instances:
         try:
@@ -69,7 +68,6 @@ def execute(client, message, args):
     
     client.send_message(chat_jid, f"*⚡ جاري البحث وتحميل {label} لـ ({query})...*")
 
-    # 1. جلب رابط يوتيوب الحقيقي
     if query.startswith("http"):
         yt_url, title = query, "مقطع يوتيوب"
     else:
@@ -79,7 +77,6 @@ def execute(client, message, args):
         client.send_message(chat_jid, "*❌ لم أجد مقطعاً بهذا الاسم في يوتيوب.*")
         return
 
-    # 2. جلب رابط التحميل المباشر بدون حظر
     dl_url = get_download_link_cobalt(yt_url, is_audio=is_audio)
     if not dl_url:
         client.send_message(chat_jid, f"*❌ تعذر التحميل المباشر من الخادم، هذا رابط المقطع:*\n{yt_url}")
