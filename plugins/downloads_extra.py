@@ -1,207 +1,106 @@
-import os
-import re
-import time
-import requests
+import os, re, time, requests, yt_dlp, config
 from bs4 import BeautifulSoup
-import yt_dlp
-import config
 
 COMMANDS = ["صورة", "صوره", "صور", "بينتريست", "بنترست", "تويتر", "ميديا_فاير", "ميديافاير", "تطبيق"]
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-    "Accept-Language": "ar,en-US;q=0.9,en;q=0.8"
-}
-
-def search_images_bing(query, is_pinterest=False):
-    search_q = f"{query} pinterest" if is_pinterest else query
-    domain = "www." + "bing" + ".com"
-    url = f"https://{domain}/images/search?q={requests.utils.quote(search_q)}&form=HDRSC2"
+def search_10_images(query, is_pin=False):
+    urls, q_clean = [], requests.utils.quote(f"{query} pinterest" if is_pin else query)
     try:
-        res = requests.get(url, headers=HEADERS, timeout=15)
-        urls = re.findall(r'"murl":"(https?://[^"]+)"', res.text)
-        clean_urls = [u for u in urls if not u.endswith((".svg", ".gif"))]
-        return clean_urls[:5]
-    except Exception as e:
-        print(f"⚠️ خطأ في جلب الصور: {e}", flush=True)
-        return []
+        r = requests.get(f"https://reddit.com{q_clean}&limit=25&include_over_18=off", headers={"User-Agent": "DouhaBot/1.0"}, timeout=15)
+        for p in r.json().get("data", {}).get("children", []):
+            u = p.get("data", {}).get("url", "")
+            if u.endswith((".jpg", ".jpeg", ".png", ".webp")): urls.append(u)
+            if len(urls) >= 12: break
+    except Exception: pass
+    if len(urls) < 10:
+        try:
+            w = requests.get(f"https://wikimedia.org{requests.utils.quote(query)}&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url&format=json", headers=HEADERS, timeout=15)
+            for pg in w.json().get("query", {}).get("pages", {}).values():
+                u = pg.get("imageinfo", [{}])[0].get("url")
+                if u and u.lower().endswith((".jpg", ".jpeg", ".png")) and u not in urls: urls.append(u)
+                if len(urls) >= 12: break
+        except Exception: pass
+    return urls
 
-def search_apk_aptoide(app_name):
-    domain = "ws75." + "aptoide" + ".com"
-    url = f"https://{domain}/api/7/apps/search/query={requests.utils.quote(app_name)}/limit=1"
+def search_apk(app_name):
     try:
-        res = requests.get(url, headers=HEADERS, timeout=15)
-        data = res.json()
-        datalist = data.get("datalist", {}).get("list", [])
-        if not datalist:
-            return None
-        app = datalist[0]
-        title = app.get("name", app_name)
-        size_mb = round(app.get("size", 0) / (1024 * 1024), 1)
-        ver = app.get("file", {}).get("vername", "أحدث إصدار")
-        dl_link = app.get("file", {}).get("path", "")
-        return {
-            "title": title,
-            "size": f"{size_mb} MB",
-            "version": ver,
-            "link": dl_link
-        }
-    except Exception as e:
-        print(f"⚠️ خطأ في البحث عن التطبيق: {e}", flush=True)
-        return None
-
-def download_twitter(url):
-    ydl_opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "format": "best[ext=mp4]/best",
-        "outtmpl": f"tw_{int(time.time())}.%(ext)s"
-    }
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            filename = ydl.prepare_filename(info)
-            return filename, info.get("title", "فيديو تويتر")
-    except Exception as e:
-        print(f"⚠️ خطأ في تحميل تويتر: {e}", flush=True)
-        return None, None
-
-def get_mediafire_info(url):
-    try:
-        res = requests.get(url, headers=HEADERS, timeout=20)
-        soup = BeautifulSoup(res.text, "html.parser")
-        dl_btn = soup.find("a", {"id": "downloadButton"})
-        if not dl_btn:
-            return None, None
-        direct_url = dl_btn.get("href")
-        filename = direct_url.split("/")[-1] if direct_url else f"file_{int(time.time())}"
-        return direct_url, filename
-    except Exception as e:
-        print(f"⚠️ خطأ في ميديا فاير: {e}", flush=True)
-        return None, None
+        r = requests.get(f"https://aptoide.com{requests.utils.quote(app_name)}/limit=1", headers=HEADERS, timeout=15)
+        lst = r.json().get("datalist", {}).get("list", [])
+        if not lst: return None
+        app = lst[0]
+        return {"title": app.get("name", app_name), "size": round(app.get("size", 0)/(1024*1024), 1), "ver": app.get("file", {}).get("vername", "1.0"), "link": app.get("file", {}).get("path", "")}
+    except Exception: return None
 
 def execute(client, message, args):
     chat_jid = message.Info.MessageSource.Chat
     prefix = getattr(config, "PREFIX", ".")
-    
     msg_obj = message.Message.deviceSentMessage.message if message.Message.HasField("deviceSentMessage") else message.Message
-    raw_text = msg_obj.conversation or (msg_obj.extendedTextMessage.text if msg_obj.HasField("extendedTextMessage") else "")
-    cmd = raw_text.strip()[len(prefix):].split()[0].lower()
+    raw = msg_obj.conversation or (msg_obj.extendedTextMessage.text if msg_obj.HasField("extendedTextMessage") else "")
+    cmd = raw.strip()[len(prefix):].split()[0].lower()
 
-    # 1. أمر صورة & بينتريست
     if cmd in ["صورة", "صوره", "صور", "بينتريست", "بنترست"]:
-        if not args:
-            client.send_message(chat_jid, f"*⚠️ اكتب اسم الصورة بعد الأمر، مثال:*\n`{prefix}{cmd} ناروتو`")
-            return
-        
-        query = " ".join(args)
-        is_pin = cmd in ["بينتريست", "بنترست"]
-        source_name = "بينتريست" if is_pin else "الويب"
-        client.send_message(chat_jid, f"*🖼️ جاري جلب 3 صور لـ ({query}) من {source_name}...*")
-        
-        urls = search_images_bing(query, is_pinterest=is_pin)
-        if not urls:
-            client.send_message(chat_jid, "*❌ لم أجد صوراً بهذا الاسم، جرب كلمة أخرى.*")
-            return
-
+        if not args: client.send_message(chat_jid, f"*⚠️ مثال:* `{prefix}{cmd} ناروتو`"); return
+        q = " ".join(args)
+        client.send_message(chat_jid, f"*🖼️ جاري جلب 10 صور لـ ({q})...*")
+        urls = search_10_images(q, cmd in ["بينتريست", "بنترست"])
+        if not urls: client.send_message(chat_jid, "*❌ لم أجد صوراً.*"); return
         sent = 0
-        for i, img_url in enumerate(urls):
-            if sent >= 3:
-                break
-            temp_img = f"img_{int(time.time())}_{i}.jpg"
+        for i, u in enumerate(urls):
+            if sent >= 10: break
+            fn = f"img_{int(time.time())}_{i}.jpg"
             try:
-                r = requests.get(img_url, headers=HEADERS, timeout=15)
+                r = requests.get(u, headers=HEADERS, timeout=15)
                 if r.status_code == 200 and len(r.content) > 5000:
-                    with open(temp_img, "wb") as f:
-                        f.write(r.content)
-                    client.send_image(chat_jid, temp_img, caption=f"🖼️ *{query} ({sent + 1}/3)*")
-                    sent += 1
-            except Exception:
-                pass
+                    open(fn, "wb").write(r.content)
+                    client.send_image(chat_jid, fn, caption=f"🖼️ *{q} ({sent+1}/10)*")
+                    sent += 1; time.sleep(0.4)
+            except Exception: pass
             finally:
-                if os.path.exists(temp_img):
-                    os.remove(temp_img)
-        
-        if sent == 0:
-            client.send_message(chat_jid, "*❌ تعذر تحميل الصور من المصدر، جرب اسماً آخر.*")
+                if os.path.exists(fn): os.remove(fn)
         return
 
-    # 2. أمر تطبيق
     if cmd == "تطبيق":
-        if not args:
-            client.send_message(chat_jid, f"*⚠️ اكتب اسم التطبيق بعد الأمر، مثال:*\n`{prefix}تطبيق واتساب`")
-            return
-        
-        app_name = " ".join(args)
-        client.send_message(chat_jid, f"*🔍 جاري البحث عن تطبيق ({app_name})...*")
-        app_info = search_apk_aptoide(app_name)
-        if app_info and app_info["link"]:
-            msg = (
-                f"*📱 تم العثور على التطبيق بنجاح:*\n\n"
-                f"📌 *الاسم:* {app_info['title']}\n"
-                f"📦 *الحجم:* `{app_info['size']}`\n"
-                f"🔄 *الإصدار:* `{app_info['version']}`\n\n"
-                f"🔗 *رابط التحميل المباشر (APK):*\n{app_info['link']}"
-            )
-            client.send_message(chat_jid, msg)
-        else:
-            client.send_message(chat_jid, "*❌ لم أجد تطبيقاً بهذا الاسم، تأكد من كتابة الاسم بشكل صحيح.*")
-        return
-
-    # 3. أمر تويتر
-    if cmd == "تويتر":
-        if not args or not args[0].startswith("http"):
-            client.send_message(chat_jid, f"*⚠️ ضع رابط تغريدة الفيديو بعد الأمر، مثال:*\n`{prefix}تويتر https://x.com...`")
-            return
-        
-        client.send_message(chat_jid, "*⏳ جاري تحميل الفيديو من تويتر (X)...*")
-        file_path, title = download_twitter(args[0])
-        if file_path and os.path.exists(file_path):
-            try:
-                client.send_video(chat_jid, file_path, caption=f"🎬 *{title[:40]}*")
-            finally:
-                if os.path.exists(file_path):
-                    os.remove(file_path)
-        else:
-            client.send_message(chat_jid, "*❌ فشل تحميل الفيديو، تأكد من أن الحساب عام والرابط صحيح.*")
-        return
-
-    # 4. أمر ميديا فاير
-    if cmd in ["ميديا_فاير", "ميديافاير"]:
-        if not args or "mediafire" not in args[0].lower():
-            client.send_message(chat_jid, f"*⚠️ ضع رابط ميديا فاير بعد الأمر، مثال:*\n`{prefix}ميديا_فاير https://mediafire.com...`")
-            return
-        
-        client.send_message(chat_jid, "*⏳ جاري فحص رابط ميديا فاير وتحميل الملف...*")
-        direct_url, filename = get_mediafire_info(args[0])
-        if not direct_url:
-            client.send_message(chat_jid, "*❌ تعذر استخراج الرابط المباشر من ميديا فاير.*")
-            return
-        
+        if not args: client.send_message(chat_jid, f"*⚠️ مثال:* `{prefix}تطبيق تحويل نجمة`"); return
+        app = search_apk(" ".join(args))
+        if not app or not app["link"]: client.send_message(chat_jid, "*❌ لم أجد التطبيق.*"); return
+        if app["size"] > 90: client.send_message(chat_jid, f"*⚠️ كبير ({app['size']} MB):*\n{app['link']}"); return
+        fn = f"{re.sub(r'[\\/*?:\"<>|]', '', app['title'])}_v{app['ver']}.apk"
+        client.send_message(chat_jid, f"*⏳ جاري إرسال ملف ({app['title']})...*")
         try:
-            head = requests.head(direct_url, headers=HEADERS, allow_redirects=True, timeout=15)
-            size_mb = int(head.headers.get("Content-Length", 0)) / (1024 * 1024)
-            if size_mb > 80:
-                client.send_message(chat_jid, f"*⚠️ حجم الملف كبير جداً ({size_mb:.1f} MB) لإرساله عبر واتساب.*\n\n🔗 *الرابط المباشر للتحميل:*\n{direct_url}")
-                return
-
-            with requests.get(direct_url, headers=HEADERS, stream=True, timeout=60) as r:
-                r.raise_for_status()
-                with open(filename, "wb") as f:
-                    for chunk in r.iter_content(chunk_size=8192):
-                        if chunk:
-                            f.write(chunk)
-            
-            client.send_document(chat_jid, filename, filename=filename, caption=f"📁 *{filename}*")
-            if os.path.exists(filename):
-                os.remove(filename)
-        except Exception as e:
-            print(f"⚠️ خطأ في إرسال ملف ميديا فاير: {e}", flush=True)
-            client.send_message(chat_jid, f"*❌ حدث خطأ أثناء الإرسال، يمكنك التحميل مباشرة:*\n{direct_url}")
-            if os.path.exists(filename):
-                os.remove(filename)
+            with requests.get(app["link"], headers=HEADERS, stream=True, timeout=90) as r:
+                with open(fn, "wb") as f:
+                    for c in r.iter_content(16384): f.write(c)
+            client.send_document(chat_jid, fn, filename=fn, caption=f"📱 *{app['title']}* ({app['size']} MB)")
+        except Exception: client.send_message(chat_jid, f"*❌ تعذر الإرسال، الرابط:*\n{app['link']}")
+        finally:
+            if os.path.exists(fn): os.remove(fn)
         return
 
-def check_answer(client, message, msg_text):
-    return False
-    
+    if cmd == "تويتر":
+        if not args or not args[0].startswith("http"): client.send_message(chat_jid, f"*⚠️ ضع رابط تويتر.*"); return
+        client.send_message(chat_jid, "*⏳ جاري تحميل الفيديو...*")
+        try:
+            with yt_dlp.YoutubeDL({"quiet": True, "format": "best[ext=mp4]/best", "outtmpl": f"tw_{int(time.time())}.%(ext)s"}) as ydl:
+                info = ydl.extract_info(args[0], download=True)
+                fn = ydl.prepare_filename(info)
+                client.send_video(chat_jid, fn, caption=f"🎬 *{info.get('title', '')[:30]}*")
+                if os.path.exists(fn): os.remove(fn)
+        except Exception: client.send_message(chat_jid, "*❌ فشل التحميل.*")
+        return
+
+    if cmd in ["ميديا_فاير", "ميديافاير"]:
+        if not args or "mediafire" not in args[0].lower(): client.send_message(chat_jid, f"*⚠️ ضع رابط ميديا فاير.*"); return
+        client.send_message(chat_jid, "*⏳ جاري تحميل الملف...*")
+        try:
+            soup = BeautifulSoup(requests.get(args[0], headers=HEADERS, timeout=20).text, "html.parser")
+            dl = soup.find("a", {"id": "downloadButton"}).get("href")
+            fn = dl.split("/")[-1]
+            with requests.get(dl, headers=HEADERS, stream=True, timeout=60) as r:
+                with open(fn, "wb") as f:
+                    for c in r.iter_content(8192): f.write(c)
+            client.send_document(chat_jid, fn, filename=fn, caption=f"📁 *{fn}*")
+            if os.path.exists(fn): os.remove(fn)
+        except Exception: client.send_message(chat_jid, "*❌ فشل تحميل الملف.*")
+
+def check_answer(client, message, msg_text): return False
